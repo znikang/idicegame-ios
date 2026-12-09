@@ -182,7 +182,8 @@ struct PlayView: View {
                     DieView(value: me.dice[i], size: 52,
                             taken: me.taken[i],
                             selected: picks.contains(i),
-                            enabled: selectable(me, i)) {
+                            enabled: selectable(me, i),
+                            delay: Double(i) * 0.07, haptic: true) {
                         if picks.contains(i) { picks.remove(i) }
                         else if picks.count < (st.pendingCall ?? 0) { picks.insert(i) }
                     }
@@ -237,7 +238,7 @@ private struct OpponentRow: View {
             }
             HStack(spacing: 6) {
                 ForEach(0..<p.dice.count, id: \.self) { i in
-                    DieView(value: p.dice[i], size: 34, taken: p.taken[i], animateOnAppear: false)
+                    DieView(value: p.dice[i], size: 34, taken: p.taken[i], animateOnAppear: false, delay: Double(i) * 0.04)
                 }
             }
         }
