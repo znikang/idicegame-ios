@@ -1,0 +1,123 @@
+import Foundation
+
+// Newline-delimited JSON over TCP, byte-for-byte compatible with the Android client/host.
+// Dice are public the whole game, so every player's dice + taken flags are always sent.
+
+extension Game {
+    func toJson(you: String) -> String {
+        var o: [String: Any] = [
+            "t": "state", "code": code, "phase": phase.rawValue,
+            "rounds": rounds, "round": round, "dice": DICE,
+            "you": you, "hostId": hostId, "tie": tie,
+            "remaining": remaining,
+        ]
+        if let w = winnerId { o["winnerId"] = w }
+        if let c = championId { o["championId"] = c }
+        if let caller = callerId { o["callerId"] = caller }
+        if let pc = pendingCall { o["pendingCall"] = pc }
+        var arr: [[String: Any]] = []
+        for p in players {
+            var j: [String: Any] = [
+                "id": p.id, "name": p.name, "wins": p.wins,
+                "connected": p.connected, "host": p.isHost,
+                "dice": p.dice, "taken": p.taken.map { $0 ? 1 : 0 },
+                "stepped": p.steppedThisCall, "usedRegret": p.usedRegret,
+            ]
+            if phase == .REVEAL || phase == .OVER {
+                let h = Poker.eval(p.dice)
+                j["hand"] = h.name; j["rank"] = h.rank
+            }
+            arr.append(j)
+        }
+        o["players"] = arr
+        let data = (try? JSONSerialization.data(withJSONObject: o)) ?? Data()
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+}
+
+struct PlayerView: Identifiable {
+    let id: String
+    let name: String
+    let wins: Int
+    let connected: Bool
+    let host: Bool
+    let dice: [Int]
+    let taken: [Bool]
+    let stepped: Bool
+    let usedRegret: Bool
+    let hand: String?
+    let rank: Int
+    var takenCount: Int { taken.filter { $0 }.count }
+}
+
+struct StateView {
+    let code: String
+    let phase: Phase
+    let rounds: Int
+    let round: Int
+    let dice: Int
+    let you: String
+    let hostId: String
+    let winnerId: String?
+    let championId: String?
+    let callerId: String?
+    let pendingCall: Int?
+    let remaining: Int
+    let tie: Bool
+    let players: [PlayerView]
+
+    var me: PlayerView? { players.first { $0.id == you } }
+    var amHost: Bool { you == hostId }
+    var amCaller: Bool { you == callerId }
+    var callerName: String { players.first { $0.id == callerId }?.name ?? "" }
+}
+
+func parseState(_ line: String) -> StateView? {
+    guard let data = line.data(using: .utf8),
+          let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          (o["t"] as? String) == "state" else { return nil }
+
+    func str(_ k: String) -> String { o[k] as? String ?? "" }
+    func int(_ d: [String: Any], _ k: String, _ dft: Int = 0) -> Int { (d[k] as? NSNumber)?.intValue ?? dft }
+    func bool(_ d: [String: Any], _ k: String, _ dft: Bool = false) -> Bool { (d[k] as? NSNumber)?.boolValue ?? dft }
+
+    var players: [PlayerView] = []
+    for case let j as [String: Any] in (o["players"] as? [Any] ?? []) {
+        let dice = (j["dice"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? []
+        let taken = (j["taken"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue != 0 }
+            ?? Array(repeating: false, count: dice.count)
+        let handStr = j["hand"] as? String
+        players.append(PlayerView(
+            id: j["id"] as? String ?? "", name: j["name"] as? String ?? "",
+            wins: int(j, "wins"), connected: bool(j, "connected", true), host: bool(j, "host"),
+            dice: dice, taken: taken, stepped: bool(j, "stepped"), usedRegret: bool(j, "usedRegret"),
+            hand: (handStr?.isEmpty ?? true) ? nil : handStr, rank: int(j, "rank", -1)
+        ))
+    }
+    let winner = str("winnerId"); let champ = str("championId"); let caller = str("callerId")
+    return StateView(
+        code: str("code"), phase: Phase(rawValue: str("phase")) ?? .LOBBY,
+        rounds: int(o, "rounds"), round: int(o, "round"), dice: int(o, "dice", DICE),
+        you: str("you"), hostId: str("hostId"),
+        winnerId: winner.isEmpty ? nil : winner, championId: champ.isEmpty ? nil : champ,
+        callerId: caller.isEmpty ? nil : caller,
+        pendingCall: o["pendingCall"] == nil ? nil : int(o, "pendingCall"),
+        remaining: int(o, "remaining", DICE), tie: bool(o, "tie"), players: players
+    )
+}
+
+// MARK: client -> host: intents
+
+enum GameIntent {
+    private static func j(_ d: [String: Any]) -> String {
+        String(data: (try? JSONSerialization.data(withJSONObject: d)) ?? Data(), encoding: .utf8) ?? ""
+    }
+    static func join(_ name: String) -> String { j(["t": "join", "name": name]) }
+    static func rounds(_ n: Int) -> String { j(["t": "rounds", "n": n]) }
+    static func start() -> String { j(["t": "start"]) }
+    static func next() -> String { j(["t": "next"]) }
+    static func restart() -> String { j(["t": "restart"]) }
+    static func call(_ k: Int) -> String { j(["t": "call", "k": k]) }
+    static func regret() -> String { j(["t": "regret"]) }
+    static func take(_ idx: [Int]) -> String { j(["t": "take", "idx": idx]) }
+}
