@@ -143,8 +143,9 @@ struct PlayView: View {
 
     private var me: PlayerView? { st.me }
     private var stepKey: String { "\(st.round)-\(st.remaining)-\(st.pendingCall ?? -1)" }
-    private var rollKey: String { "\(st.round)-\(st.remaining)" }   // changes when dice are (re)rolled
-    private var canRegret: Bool { st.amCaller && st.pendingCall == nil && !(me?.usedRegret ?? true) }
+    private var needsRoll: Bool { st.pendingCall == nil && (me?.needsRoll ?? false) }
+    private var canRegret: Bool { st.amCaller && st.pendingCall == nil && st.allRolled && !(me?.usedRegret ?? true) }
+    private var myDiceKey: String { (me?.dice.map(String.init).joined(separator: ",") ?? "") + "#\(st.round)" }
 
     var body: some View {
         ScrollView {
@@ -159,14 +160,18 @@ struct PlayView: View {
                 }
             }.padding(20)
         }
-        .onAppear { SoundKit.shared.playRoll() }
-        .onChange(of: rollKey) { _ in SoundKit.shared.playRoll() }
+        .onChange(of: myDiceKey) { _ in
+            if let me, !me.needsRoll, me.dice.contains(where: { (1...6).contains($0) }) { SoundKit.shared.playRoll() }
+        }
         .onChange(of: stepKey) { _ in picks = [] }
-        .onShake { if canRegret { vm.regret(); SoundKit.shared.playRoll() } }
+        .onShake { if needsRoll { vm.roll() } else if canRegret { vm.regret() } }
     }
 
     @ViewBuilder private var banner: some View {
-        if st.pendingCall == nil {
+        if st.pendingCall == nil && !st.allRolled {
+            if needsRoll { Text("搖手機或按「擲骰」").font(.headline) }
+            else { Text("等其他人擲骰…").font(.headline).foregroundColor(.secondary) }
+        } else if st.pendingCall == nil {
             if st.amCaller { Text("輪到你喊:要大家拿出幾顆?").font(.headline) }
             else { Text("等 \(st.callerName) 喊要拿出幾顆…").font(.headline).foregroundColor(.secondary) }
         } else {
@@ -198,10 +203,14 @@ struct PlayView: View {
     }
 
     @ViewBuilder private func myButtons(_ me: PlayerView) -> some View {
-        if st.pendingCall == nil {
-            if st.amCaller {
+        if st.pendingCall == nil && me.needsRoll {
+            Button { vm.roll() } label: {
+                Text("🎲 擲骰(或搖手機)").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 8)
+            }.buttonStyle(.borderedProminent)
+        } else if st.pendingCall == nil {
+            if st.amCaller && st.allRolled {
                 if !me.usedRegret {
-                    Button { vm.regret(); SoundKit.shared.playRoll() } label: {
+                    Button { vm.regret() } label: {
                         Label("骰得不好?搖手機或點這裡重擲一次(整局限一次)", systemImage: "arrow.clockwise")
                     }.buttonStyle(.bordered)
                 }
@@ -234,6 +243,7 @@ private struct OpponentRow: View {
             HStack {
                 Text((p.host ? "👑 " : "") + p.name + (isCaller ? "・喊" : "")).font(.subheadline).bold()
                 Spacer()
+                if !pending && p.needsRoll { Text("…尚未擲骰").font(.caption).foregroundColor(.secondary) }
                 if pending { Text(p.stepped ? "✅ 已拿出" : "…選擇中").font(.caption).foregroundColor(.secondary) }
             }
             HStack(spacing: 6) {

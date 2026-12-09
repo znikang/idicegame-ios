@@ -123,6 +123,7 @@ final class GameServer {
     private func apply(from: String, _ o: [String: Any]) {
         q.async {
             switch o["t"] as? String {
+            case "roll": self.game.roll(from)
             case "call": self.game.call(from, (o["k"] as? NSNumber)?.intValue ?? 0)
             case "regret": self.game.regret(from)
             case "take":

@@ -67,6 +67,7 @@ final class GameController: ObservableObject {
     func startGame() { send(GameIntent.start()) }
     func nextRound() { send(GameIntent.next()) }
     func restart() { send(GameIntent.restart()) }
+    func roll() { send(GameIntent.roll()) }
     func call(_ k: Int) { send(GameIntent.call(k)) }
     func regret() { send(GameIntent.regret()) }
     func take(_ idx: [Int]) { send(GameIntent.take(idx)) }

@@ -47,8 +47,10 @@ struct DieView: View {
         .opacity(taken ? 0.75 : 1)
         .contentShape(Rectangle())
         .onTapGesture { if enabled { onTap() } }
-        .onAppear { shown = value; if animateOnAppear && !taken { tumble() } }
-        .onChange(of: value) { _ in if taken { shown = value } else { tumble() } }
+        .onAppear { shown = value; if animateOnAppear && !taken && (1...6).contains(value) { tumble() } }
+        .onChange(of: value) { _ in
+            if taken || !(1...6).contains(value) { rollID += 1; rx = 0; ry = 0; lift = 0; shown = value } else { tumble() }
+        }
     }
 
     private var dieFace: some View {

@@ -18,6 +18,7 @@ final class Player {
     var taken: [Bool]          // which dice are committed to the final hand
     var steppedThisCall: Bool  // has completed this step's take-out
     var usedRegret: Bool       // used the once-per-局 re-roll
+    var needsRoll = false      // must roll (button / shake) before play continues
     var wins: Int
     var connected: Bool
     var isHost: Bool
@@ -90,6 +91,7 @@ final class Game {
     func player(_ id: String) -> Player? { players.first { $0.id == id } }
     var hostId: String { players.first { $0.isHost }!.id }
     private var order: [Player] { players.filter { $0.connected } }
+    var allRolled: Bool { order.allSatisfy { !$0.needsRoll } }
     var callerId: String? { let o = order; return o.isEmpty ? nil : o[callerIndex % o.count].id }
 
     @discardableResult
@@ -121,16 +123,24 @@ final class Game {
         winnerId = nil; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = nil
         for p in players {
-            p.dice = (0..<DICE).map { _ in Int.random(in: 1...6) }
+            p.dice = Array(repeating: 0, count: DICE)   // 0 = not rolled yet; each player rolls their own
             p.taken = Array(repeating: false, count: DICE)
             p.steppedThisCall = false
             p.usedRegret = false
+            p.needsRoll = true
         }
+    }
+
+    /// A player rolls their own un-taken dice (button or shake). Nothing is rolled automatically.
+    func roll(_ id: String) {
+        guard phase == .ROLLING, pendingCall == nil, let p = player(id), p.needsRoll else { return }
+        for i in 0..<DICE where !p.taken[i] { p.dice[i] = Int.random(in: 1...6) }
+        p.needsRoll = false
     }
 
     /// The current caller re-rolls their own un-taken dice (once per 局), before calling.
     func regret(_ id: String) {
-        guard phase == .ROLLING, pendingCall == nil, id == callerId,
+        guard phase == .ROLLING, pendingCall == nil, id == callerId, allRolled,
               let p = player(id), !p.usedRegret else { return }
         for i in 0..<DICE where !p.taken[i] { p.dice[i] = Int.random(in: 1...6) }
         p.usedRegret = true
@@ -138,7 +148,7 @@ final class Game {
 
     /// The current caller declares how many dice everyone takes out this step.
     func call(_ id: String, _ k: Int) {
-        guard phase == .ROLLING, pendingCall == nil, id == callerId,
+        guard phase == .ROLLING, pendingCall == nil, id == callerId, allRolled,
               k >= 1, k <= remaining else { return }
         pendingCall = k
         for p in players { p.steppedThisCall = false }
@@ -162,8 +172,8 @@ final class Game {
         remaining -= k
         pendingCall = nil
         if remaining <= 0 { reveal(); return }
-        // auto re-roll everyone's un-taken dice, then the next player calls
-        for p in players { for i in 0..<DICE where !p.taken[i] { p.dice[i] = Int.random(in: 1...6) } }
+        // un-taken dice go blank; everyone rolls their own again before the next call
+        for p in players { for i in 0..<DICE where !p.taken[i] { p.dice[i] = 0 }; p.needsRoll = true }
         callerIndex = (callerIndex + 1) % max(1, live.count)
         for p in players { p.steppedThisCall = false }
     }
@@ -205,7 +215,7 @@ final class Game {
         remaining = DICE; callerIndex = 0; pendingCall = nil
         for p in players {
             p.wins = 0; p.taken = Array(repeating: false, count: DICE)
-            p.steppedThisCall = false; p.usedRegret = false
+            p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false
         }
     }
 }
