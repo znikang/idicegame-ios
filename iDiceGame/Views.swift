@@ -18,7 +18,9 @@ struct ContentView: View {
                 switch st.phase {
                 case .LOBBY: LobbyView(vm: vm, st: st)
                 case .ROLLING: PlayView(vm: vm, st: st)
-                case .REVEAL: RevealView(vm: vm, st: st)
+                case .PLAYING: PlayBigTwoView(vm: vm, st: st)
+                case .REVEAL:
+                    if st.mode == .bigtwo { RevealBigTwoView(vm: vm, st: st) } else { RevealView(vm: vm, st: st) }
                 case .OVER: OverView(vm: vm, st: st)
                 }
             } else {
@@ -203,7 +205,8 @@ struct LobbyView: View {
                     }
                 }
             }
-            if st.amHost && st.players.filter({ $0.connected }).count < Game.MAX_PLAYERS {
+            ModePickerView(vm: vm, st: st).padding(.top, 8)
+            if st.amHost && st.players.filter({ $0.connected }).count < (st.mode == .bigtwo ? BIGTWO_MAX : Game.MAX_PLAYERS) {
                 Button("＋ 加電腦玩家") { vm.addBot() }.buttonStyle(.bordered)
                 Text("一個人也能玩:加電腦玩家當對手。").font(.caption).foregroundColor(.secondary)
             }
@@ -217,8 +220,9 @@ struct LobbyView: View {
                             .tint(st.rounds == n ? kGold : .gray)
                     }
                 }
-                let enough = st.players.filter { $0.connected }.count >= 2
-                if !enough { Text("至少要 2 位玩家才能開始,等其他人加入…").foregroundColor(.secondary) }
+                let hint = startHint(st)
+                let enough = hint == nil
+                if let hint { Text(hint).foregroundColor(.secondary) }
                 Button { vm.startGame() } label: {
                     Text("開始遊戲").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }.buttonStyle(GoldButtonStyle()).padding(.top, 8).disabled(!enough)
@@ -481,10 +485,10 @@ struct OverView: View {
                     if champ != nil {
                         Text("總冠軍").font(.headline).foregroundColor(.secondary).opacity(shown ? 1 : 0)
                     }
-                    ForEach(Array(st.players.filter { $0.connected }.sorted { $0.wins > $1.wins }.enumerated()), id: \.element.id) { i, p in
+                    ForEach(Array(st.players.filter { $0.connected }.sorted { st.mode == .bigtwo ? $0.score > $1.score : $0.wins > $1.wins }.enumerated()), id: \.element.id) { i, p in
                         HStack {
                             Text((p.id == st.championId ? "👑 " : "") + p.name).bold(p.id == st.championId)
-                            Spacer(); Text("\(p.wins) 勝").bold()
+                            Spacer(); Text(st.mode == .bigtwo ? "\(p.score) 分" : "\(p.wins) 勝").bold()
                         }
                         .padding(12)
                         .casinoPanel(highlight: p.id == st.championId)

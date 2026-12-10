@@ -140,6 +140,9 @@ final class GameController: ObservableObject {
     func nextRound() { send(GameIntent.next()) }
     func restart() { send(GameIntent.restart()) }
     func addBot() { send(GameIntent.addBot()) }
+    func setMode(_ m: Mode) { send(GameIntent.mode(m)) }
+    func play(_ cards: [Int]) { send(GameIntent.play(cards)) }
+    func pass() { send(GameIntent.pass()) }
     func removeBot(_ id: String) { send(GameIntent.removeBot(id)) }
     func roll() { send(GameIntent.roll()) }
 

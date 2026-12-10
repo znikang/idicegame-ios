@@ -142,6 +142,11 @@ final class GameServer {
             case "start": if from == self.hostId { self.game.start() }
             case "next": if from == self.hostId { self.game.next() }
             case "restart": if from == self.hostId { self.game.restart() }
+            case "mode": if from == self.hostId { self.game.chooseMode(Mode(rawValue: o["m"] as? String ?? "") ?? .dice) }
+            case "play":
+                let cards = (o["cards"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? []
+                self.game.play(from, cards)
+            case "pass": self.game.pass(from)
             case "addBot": if from == self.hostId { self.game.addBot() }
             case "removeBot": if from == self.hostId, let id = o["id"] as? String { self.game.removeBot(id) }
             default: break
@@ -169,7 +174,7 @@ final class GameServer {
     /// which schedules the next, until no bot has anything to do.
     private var botPending = false
     private func scheduleBots() {
-        guard !botPending, game.phase == .ROLLING, game.hasBots else { return }
+        guard !botPending, game.botsActive else { return }
         botPending = true
         q.asyncAfter(deadline: .now() + .milliseconds(Int.random(in: 700...1300))) { [weak self] in
             guard let self else { return }

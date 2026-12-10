@@ -1,7 +1,7 @@
 import Foundation
 
 /// Game/protocol version — bump on every rule or protocol change; must match on Android.
-let GAME_VERSION = "1.9"
+let GAME_VERSION = "2.0"
 
 // Newline-delimited JSON over TCP, byte-for-byte compatible with the Android client/host.
 // Dice are public the whole game, so every player's dice + taken flags are always sent.
@@ -12,12 +12,15 @@ extension Game {
             "t": "state", "code": code, "phase": phase.rawValue,
             "rounds": rounds, "round": round, "dice": DICE,
             "you": you, "hostId": hostId, "tie": tie,
-            "remaining": remaining, "ver": GAME_VERSION,
+            "remaining": remaining, "ver": GAME_VERSION, "mode": mode.rawValue,
         ]
         if let w = winnerId { o["winnerId"] = w }
         if let c = championId { o["championId"] = c }
         if let caller = callerId { o["callerId"] = caller }
         if let pc = pendingCall { o["pendingCall"] = pc }
+        if let t = turnId { o["turnId"] = t }
+        if let m = mustInclude { o["must"] = m }
+        if let lp = lastPlay { o["last"] = ["by": lastBy ?? "", "cards": lp.cards, "kind": lp.kind.label] as [String: Any] }
         var arr: [[String: Any]] = []
         for p in players {
             // Hidden information: you see your own dice; others' dice show only once taken out
@@ -30,9 +33,12 @@ extension Game {
                 "id": p.id, "name": p.name, "wins": p.wins,
                 "connected": p.connected, "host": p.isHost, "bot": p.isBot,
                 "dice": shownDice, "taken": shownTaken, "rolls": p.rolls, "ver": p.version,
+                // 大老二: everyone sees how many cards each player holds; only you see your own cards
+                "count": p.hand.count, "score": p.score, "passed": p.passed, "delta": p.delta,
                 "stepped": p.steppedThisCall, "usedRegret": p.usedRegret, "needsRoll": p.needsRoll, "inRound": p.inRound,
             ]
-            if phase == .REVEAL || phase == .OVER {
+            if p.id == you || phase == .REVEAL || phase == .OVER { j["cards"] = p.hand }
+            if mode == .dice && (phase == .REVEAL || phase == .OVER) {
                 let h = Poker.eval(p.dice)
                 j["hand"] = h.name; j["rank"] = h.rank
             }
@@ -61,6 +67,12 @@ struct PlayerView: Identifiable {
     let ver: String
     let hand: String?
     let rank: Int
+    // 大老二
+    var count = 0
+    var cards: [Int]? = nil
+    var score = 0
+    var passed = false
+    var delta = 0
     var takenCount: Int { taken.filter { $0 }.count }
 }
 
@@ -80,6 +92,15 @@ struct StateView {
     let tie: Bool
     let players: [PlayerView]
     let hostVer: String
+    // 大老二
+    var mode: Mode = .dice
+    var turnId: String? = nil
+    var must: Int? = nil
+    var lastBy: String? = nil
+    var lastCards: [Int] = []
+    var lastKind: String? = nil
+    var amTurn: Bool { you == turnId }
+    func nameOf(_ id: String?) -> String { players.first { $0.id == id }?.name ?? "" }
 
     var me: PlayerView? { players.first { $0.id == you } }
     var amHost: Bool { you == hostId }
@@ -108,7 +129,9 @@ func parseState(_ line: String) -> StateView? {
             id: j["id"] as? String ?? "", name: j["name"] as? String ?? "",
             wins: int(j, "wins"), connected: bool(j, "connected", true), host: bool(j, "host"), bot: bool(j, "bot"),
             dice: dice, taken: taken, stepped: bool(j, "stepped"), usedRegret: bool(j, "usedRegret"), needsRoll: bool(j, "needsRoll"), inRound: bool(j, "inRound", true), rolls: int(j, "rolls"), ver: j["ver"] as? String ?? "",
-            hand: (handStr?.isEmpty ?? true) ? nil : handStr, rank: int(j, "rank", -1)
+            hand: (handStr?.isEmpty ?? true) ? nil : handStr, rank: int(j, "rank", -1),
+            count: int(j, "count"), cards: (j["cards"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue },
+            score: int(j, "score"), passed: bool(j, "passed"), delta: int(j, "delta")
         ))
     }
     let winner = str("winnerId"); let champ = str("championId"); let caller = str("callerId")
@@ -119,7 +142,13 @@ func parseState(_ line: String) -> StateView? {
         winnerId: winner.isEmpty ? nil : winner, championId: champ.isEmpty ? nil : champ,
         callerId: caller.isEmpty ? nil : caller,
         pendingCall: o["pendingCall"] == nil ? nil : int(o, "pendingCall"),
-        remaining: int(o, "remaining", DICE), tie: bool(o, "tie"), players: players, hostVer: str("ver")
+        remaining: int(o, "remaining", DICE), tie: bool(o, "tie"), players: players, hostVer: str("ver"),
+        mode: Mode(rawValue: str("mode")) ?? .dice,
+        turnId: str("turnId").isEmpty ? nil : str("turnId"),
+        must: o["must"] == nil ? nil : int(o, "must"),
+        lastBy: ((o["last"] as? [String: Any])?["by"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+        lastCards: ((o["last"] as? [String: Any])?["cards"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? [],
+        lastKind: (o["last"] as? [String: Any])?["kind"] as? String
     )
 }
 
@@ -135,6 +164,9 @@ enum GameIntent {
     static func next() -> String { j(["t": "next"]) }
     static func restart() -> String { j(["t": "restart"]) }
     static func addBot() -> String { j(["t": "addBot"]) }
+    static func mode(_ m: Mode) -> String { j(["t": "mode", "m": m.rawValue]) }
+    static func play(_ cards: [Int]) -> String { j(["t": "play", "cards": cards]) }
+    static func pass() -> String { j(["t": "pass"]) }
     static func removeBot(_ id: String) -> String { j(["t": "removeBot", "id": id]) }
     static func roll() -> String { j(["t": "roll"]) }
     static func call(_ k: Int) -> String { j(["t": "call", "k": k]) }

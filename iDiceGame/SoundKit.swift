@@ -23,6 +23,33 @@ final class SoundKit {
         player = p   // keep a strong ref until the next play
     }
 
+    private lazy var snapWav: Data = SoundKit.makeSnap()
+    private var snapPlayer: AVAudioPlayer?
+
+    /// A card slapped on the table.
+    func playCard() {
+        guard let p = try? AVAudioPlayer(data: snapWav) else { return }
+        p.volume = 0.9
+        p.prepareToPlay()
+        p.play()
+        snapPlayer = p
+    }
+
+    private static func makeSnap() -> Data {
+        let sr = 22050.0
+        let total = Int(sr * 0.09)
+        var pcm = Data(capacity: total * 2)
+        var last: Double = 0
+        for i in 0..<total {
+            let t = Double(i) / sr
+            last = last * 0.35 + Double.random(in: -1...1) * 0.65
+            let v = Int16(max(-32767, min(32767, Int(last * exp(-t * 70) * 0.8 * 32767))))
+            pcm.append(UInt8(truncatingIfNeeded: v))
+            pcm.append(UInt8(truncatingIfNeeded: v >> 8))
+        }
+        return wavHeader(samples: total, sampleRate: Int(sr)) + pcm
+    }
+
     /// A short bright fanfare for the round winner / champion.
     func playWin() {
         guard let p = try? AVAudioPlayer(data: winWav) else { return }

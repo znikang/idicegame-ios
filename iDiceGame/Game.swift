@@ -10,7 +10,11 @@ import Foundation
 let DICE = 5
 let MAX_TAKE = 3   // 每次喊拿出最多 3 顆
 
-enum Phase: String { case LOBBY, ROLLING, REVEAL, OVER }
+enum Phase: String { case LOBBY, ROLLING, PLAYING, REVEAL, OVER }   // ROLLING = 骰子, PLAYING = 大老二
+
+enum Mode: String { case dice, bigtwo }
+
+let BIGTWO_MAX = 4
 
 final class Player {
     let id: String
@@ -28,6 +32,11 @@ final class Player {
     var connected: Bool
     var isHost: Bool
     var isBot = false          // 電腦玩家 (played by the host)
+    // 大老二
+    var hand: [Int] = []
+    var score = 0
+    var passed = false         // passed since the last play in this trick
+    var delta = 0              // score change in the last 局
 
     init(id: String, name: String, isHost: Bool = false) {
         self.id = id; self.name = name
@@ -85,6 +94,14 @@ final class Game {
     var tie = false
 
     // take-out state (valid during ROLLING)
+    var mode: Mode = .dice
+    // 大老二 state (valid during PLAYING)
+    var turnId: String?
+    var lastPlay: Combo?
+    var lastBy: String?
+    var passes = 0
+    var mustInclude: Int?        // the opening play must contain this card (♣3, or the lowest dealt)
+
     var remaining = DICE        // dice still to be taken out this 局
     var callerIndex = 0         // index into the connected-players order
     var pendingCall: Int?       // K declared this step (nil = caller still to call)
@@ -112,6 +129,11 @@ final class Game {
         player(id)?.connected = on
         if phase == .ROLLING {
             if pendingCall == nil { normalizeCaller() } else { checkStepDone() }
+        }
+        if phase == .PLAYING && !on {
+            let live = order
+            if live.count < 2 { if let w = live.first { endBigTwoRound(w) } }
+            else if turnId == id { turnId = nextAfter(id); if lastBy == id { lastBy = nil } }
         }
     }
 
@@ -141,7 +163,10 @@ final class Game {
 
     /// One computer move, if one is due. Bots only ever look at their own dice.
     /// Returns true when the state changed (the host then broadcasts and schedules the next).
+    var botsActive: Bool { hasBots && (phase == .ROLLING || phase == .PLAYING) }
+
     func botMove() -> Bool {
+        if phase == .PLAYING { return botBigTwo() }
         guard phase == .ROLLING else { return false }
         let live = order
         // 1. roll
@@ -182,13 +207,22 @@ final class Game {
 
     func configureRounds(_ n: Int) { if phase == .LOBBY { rounds = min(20, max(1, n)) } }
 
+    func chooseMode(_ m: Mode) { if phase == .LOBBY { mode = m } }
+
+    /// Player count allowed to start the chosen game.
+    func canStart() -> Bool {
+        let n = players.filter { $0.connected }.count
+        return mode == .bigtwo ? (2...BIGTWO_MAX).contains(n) : n >= 2
+    }
+
     func start() {
-        guard phase == .LOBBY, players.filter({ $0.connected }).count >= 2 else { return }
+        guard phase == .LOBBY, canStart() else { return }
         round = 1
         beginRound()
     }
 
     private func beginRound() {
+        if mode == .bigtwo { beginBigTwo(); return }
         phase = .ROLLING
         winnerId = nil; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = nil
@@ -278,8 +312,9 @@ final class Game {
         if round >= rounds {
             phase = .OVER
             let live = order
-            let maxW = live.map { $0.wins }.max() ?? 0
-            let tops = live.filter { $0.wins == maxW }
+            let pts: (Player) -> Int = { self.mode == .bigtwo ? $0.score : $0.wins }
+            let maxW = live.map(pts).max() ?? 0
+            let tops = live.filter { pts($0) == maxW }
             championId = tops.count == 1 ? tops[0].id : nil
         } else {
             round += 1
@@ -291,9 +326,102 @@ final class Game {
         phase = .LOBBY
         round = 0; winnerId = nil; championId = nil; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = nil
+        turnId = nil; lastPlay = nil; lastBy = nil; passes = 0; mustInclude = nil
         for p in players {
+            p.score = 0; p.delta = 0; p.hand = []; p.passed = false
             p.wins = 0; p.taken = Array(repeating: false, count: DICE)
             p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false; p.inRound = false
         }
+    }
+
+    // MARK: - 大老二
+
+    private func beginBigTwo() {
+        phase = .PLAYING
+        winnerId = nil; tie = false
+        lastPlay = nil; lastBy = nil; passes = 0
+        for p in players { p.inRound = p.connected; p.hand = []; p.passed = false; p.delta = 0 }
+        let live = order
+        let deck = Array(0..<52).shuffled()
+        for (i, p) in live.enumerated() { p.hand = Array(deck[(i * 13)..<(i * 13 + 13)]).sorted() }
+        // ♣3 opens; with fewer than 4 players it may be undealt, then the lowest dealt card opens
+        let lowest = live.flatMap { $0.hand }.min()
+        mustInclude = lowest
+        turnId = live.first { p in lowest.map { p.hand.contains($0) } ?? false }?.id
+    }
+
+    private func nextAfter(_ id: String) -> String? {
+        let live = order
+        guard let first = live.first else { return nil }
+        let all = players.filter { ($0.connected && $0.inRound) || $0.id == id }
+        guard let i = all.firstIndex(where: { $0.id == id }) else { return first.id }
+        for k in 1...all.count {
+            let p = all[(i + k) % all.count]
+            if p.connected && p.inRound { return p.id }
+        }
+        return first.id
+    }
+
+    /// Play `cards` on your turn. Returns false if it isn't a legal play.
+    @discardableResult
+    func play(_ id: String, _ cards: [Int]) -> Bool {
+        guard phase == .PLAYING, id == turnId, let p = player(id),
+              cards.allSatisfy({ p.hand.contains($0) }), let combo = BigTwo.classify(cards) else { return false }
+        if let m = mustInclude, !combo.cards.contains(m) { return false }
+        if let l = lastPlay, !combo.beats(l) { return false }
+        p.hand.removeAll { combo.cards.contains($0) }
+        lastPlay = combo; lastBy = id; passes = 0; mustInclude = nil
+        for q in players { q.passed = false }
+        if p.hand.isEmpty { endBigTwoRound(p); return true }
+        turnId = nextAfter(id)
+        return true
+    }
+
+    /// Pass on your turn (not allowed when you lead).
+    @discardableResult
+    func pass(_ id: String) -> Bool {
+        guard phase == .PLAYING, id == turnId, lastPlay != nil, let p = player(id) else { return false }
+        p.passed = true
+        passes += 1
+        let live = order
+        if passes >= live.count - 1 {
+            // everyone else passed: the last player to play leads a new trick
+            let leader = lastBy.flatMap { lb in live.contains { $0.id == lb } ? lb : nil } ?? nextAfter(id)
+            lastPlay = nil; lastBy = nil; passes = 0
+            for q in players { q.passed = false }
+            turnId = leader
+        } else {
+            turnId = nextAfter(id)
+        }
+        return true
+    }
+
+    private func endBigTwoRound(_ w: Player) {
+        phase = .REVEAL
+        winnerId = w.id; tie = false; turnId = nil
+        var sum = 0
+        for l in order where l.id != w.id { let pen = l.hand.count; l.score -= pen; l.delta = -pen; sum += pen }
+        w.score += sum; w.delta = sum; w.wins += 1
+    }
+
+    /// 電腦玩家 for 大老二: lead the lowest card in the biggest group; follow with the smallest beater.
+    private func botBigTwo() -> Bool {
+        guard let tid = turnId, let b = player(tid), b.isBot else { return false }
+        let legal = BigTwo.legalPlays(b.hand, last: lastPlay, must: mustInclude)
+        if lastPlay == nil {
+            guard let low = b.hand.min() else { return false }
+            let pick = legal.filter { $0.cards.contains(low) }.sorted { a, c in
+                if a.kind.size != c.kind.size { return a.kind.size > c.kind.size }
+                if a.kind.tier != c.kind.tier { return a.kind.tier < c.kind.tier }
+                return a.key < c.key
+            }.first ?? legal.first
+            guard let pick else { return false }
+            return play(b.id, pick.cards)
+        }
+        guard let pick = legal.first else { return pass(b.id) }
+        // don't burn a 2 too early while everyone still has plenty of cards
+        let othersMin = order.filter { $0.id != b.id }.map { $0.hand.count }.min() ?? 13
+        if pick.cards.contains(where: { Cards.rank($0) == 12 }) && othersMin > 5 && Int.random(in: 0..<3) == 0 { return pass(b.id) }
+        return play(b.id, pick.cards)
     }
 }
