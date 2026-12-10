@@ -7,7 +7,8 @@ struct ContentView: View {
     var body: some View {
         Group {
             if vm.role == .none {
-                HomeView(name: $name, onHost: { vm.host(name.isEmpty ? "房主" : name) }, onBrowse: { vm.browse() })
+                HomeView(name: $name, onHost: { vm.host(name.isEmpty ? "房主" : name) }, onBrowse: { vm.browse() },
+                         onRules: { vm.showRules = true })
             } else if vm.role == .joining {
                 RoomListView(rooms: vm.rooms, status: vm.status,
                              onJoin: { vm.join($0, name: name.isEmpty ? "玩家" : name) },
@@ -27,6 +28,7 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(CasinoBackground().ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $vm.showRules) { RulesView() }
     }
 }
 
@@ -44,6 +46,7 @@ struct HomeView: View {
     @Binding var name: String
     var onHost: () -> Void
     var onBrowse: () -> Void
+    var onRules: () -> Void
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
@@ -58,6 +61,7 @@ struct HomeView: View {
             Button(action: onBrowse) {
                 Text("找房間加入").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 8)
             }.buttonStyle(.bordered)
+            Button("📖 玩法說明", action: onRules).padding(.top, 4)
             Spacer()
             Text("版本 v\(GAME_VERSION)・iOS \(buildInfo)").font(.caption).foregroundColor(.secondary)
         }.padding(24)
@@ -98,6 +102,7 @@ struct RoomListView: View {
 private struct HeaderView: View {
     let st: StateView
     var onLeave: () -> Void
+    var onRules: () -> Void = {}
     var body: some View {
         HStack {
             VStack(alignment: .leading) {
@@ -107,7 +112,7 @@ private struct HeaderView: View {
                         .font(.footnote).foregroundColor(.secondary)
                 }
             }
-            Spacer(); Button("離開", action: onLeave)
+            Spacer(); Button("說明", action: onRules); Button("離開", action: onLeave).padding(.leading, 8)
         }
         if st.hostVer != GAME_VERSION {
             Text("⚠ 版本不同:房主 \(st.hostVer.isEmpty ? "是舊版" : "v" + st.hostVer),你 v\(GAME_VERSION)。請大家都更新到最新版,否則可能不同步。")
@@ -123,7 +128,7 @@ struct LobbyView: View {
     let st: StateView
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HeaderView(st: st, onLeave: { vm.leave() })
+            HeaderView(st: st, onLeave: { vm.leave() }, onRules: { vm.showRules = true })
             Text("玩家(\(st.players.filter { $0.connected }.count))").bold()
             ForEach(st.players.filter { $0.connected }) { p in
                 HStack {
@@ -174,7 +179,7 @@ struct PlayView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HeaderView(st: st, onLeave: { vm.leave() })
+                HeaderView(st: st, onLeave: { vm.leave() }, onRules: { vm.showRules = true })
                 if st.spectating {
                     Text("本局觀戰中,下一局自動加入").font(.headline).foregroundColor(kGold)
                 } else {
@@ -294,7 +299,7 @@ struct RevealView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HeaderView(st: st, onLeave: { vm.leave() })
+                HeaderView(st: st, onLeave: { vm.leave() }, onRules: { vm.showRules = true })
                 Text(st.tie ? "平手!" : "這局贏家:" + (st.players.first { $0.id == st.winnerId }?.name ?? ""))
                     .font(.title2).bold().foregroundColor(st.tie ? .primary : kGold)
                 ForEach(ranked) { p in ResultRow(p: p, win: p.id == st.winnerId) }
@@ -334,7 +339,7 @@ struct OverView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                HeaderView(st: st, onLeave: { vm.leave() })
+                HeaderView(st: st, onLeave: { vm.leave() }, onRules: { vm.showRules = true })
                 Text("🏆").font(.system(size: 54))
                 Text((st.players.first { $0.id == st.championId }?.name).map { "\($0) 獲勝!" } ?? "平手!")
                     .font(.title).bold()

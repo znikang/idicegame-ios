@@ -11,6 +11,7 @@ final class GameController: ObservableObject {
     @Published var status = ""
     @Published var rooms: [Room] = []
     @Published var code = ""
+    @Published var showRules = false   // 玩法說明
 
     private var server: GameServer?
     private var client: GameClient?
