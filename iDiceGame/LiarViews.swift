@@ -284,38 +284,104 @@ final class MotionFeed: ObservableObject {
     func stop() { mm.stopDeviceMotionUpdates() }
 }
 
-/// A 骰盅: wine-red lacquer with gold bands and a knob on top.
+/// A 骰盅: black lacquer with gold bands, a domed lid and a gold knob, lit from the upper left.
 struct DiceCupView: View {
     var width: CGFloat
+
+    private static func c(_ hex: UInt32, _ a: Double = 1) -> Color {
+        Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255).opacity(a)
+    }
+    private static let bodyStops: [Gradient.Stop] = [
+        .init(color: c(0x29292F), location: 0), .init(color: c(0x0D0D0F), location: 0.04), .init(color: c(0x1A1A1F), location: 0.16),
+        .init(color: c(0x5C5C66), location: 0.27), .init(color: c(0xC7C7D1), location: 0.30), .init(color: c(0x52525C), location: 0.33),
+        .init(color: c(0x1F1F24), location: 0.45), .init(color: c(0x0A0A0D), location: 0.70), .init(color: c(0x121214), location: 0.90),
+        .init(color: c(0x33333B), location: 0.97), .init(color: c(0x0F0F12), location: 1),
+    ]
+    private static let goldStops: [Gradient.Stop] = [
+        .init(color: c(0x664210), location: 0), .init(color: c(0x9E7024), location: 0.12), .init(color: c(0xFADB85), location: 0.27),
+        .init(color: c(0xFFF7D1), location: 0.31), .init(color: c(0xE6B347), location: 0.36), .init(color: c(0xA87521), location: 0.6),
+        .init(color: c(0x754D12), location: 0.88), .init(color: c(0xBF8F38), location: 0.96), .init(color: c(0x59380D), location: 1),
+    ]
+
     var body: some View {
         Canvas { ctx, size in
-            let w = size.width, h = size.height
-            let knobH = h * 0.16
-            let top = knobH * 0.75
-            var body = Path()
-            body.move(to: CGPoint(x: w * 0.2, y: top)); body.addLine(to: CGPoint(x: w * 0.8, y: top))
-            body.addCurve(to: CGPoint(x: w * 0.98, y: h), control1: CGPoint(x: w * 0.86, y: h * 0.45), control2: CGPoint(x: w * 0.96, y: h * 0.8))
-            body.addLine(to: CGPoint(x: w * 0.02, y: h))
-            body.addCurve(to: CGPoint(x: w * 0.2, y: top), control1: CGPoint(x: w * 0.04, y: h * 0.8), control2: CGPoint(x: w * 0.14, y: h * 0.45))
-            body.closeSubpath()
-            let g = Gradient(colors: [Color(red: 0.24, green: 0.04, blue: 0.07), Color(red: 0.56, green: 0.11, blue: 0.17),
-                                      Color(red: 0.72, green: 0.22, blue: 0.29), Color(red: 0.48, green: 0.08, blue: 0.14),
-                                      Color(red: 0.2, green: 0.03, blue: 0.06)])
-            ctx.fill(body, with: .linearGradient(g, startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: w, y: 0)))
-            let gold = Color(red: 0.89, green: 0.70, blue: 0.30)
-            for y in [0.34, 0.84] {
-                let yy = top + (h - top) * y
-                let inset = w * (0.2 - 0.18 * y)
-                var p = Path(); p.move(to: CGPoint(x: inset, y: yy)); p.addLine(to: CGPoint(x: w - inset, y: yy))
-                ctx.stroke(p, with: .color(gold), lineWidth: h * 0.035)
+            let W = size.width
+            func rect(_ cx: CGFloat, _ cy: CGFloat, _ rx: CGFloat, _ ry: CGFloat) -> CGRect { CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2) }
+            func hgrad(_ stops: [Gradient.Stop], _ x0: CGFloat, _ x1: CGFloat) -> GraphicsContext.Shading {
+                .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: x0, y: 0), endPoint: CGPoint(x: x1, y: 0))
             }
-            ctx.fill(Path(CGRect(x: 0, y: h * 0.95, width: w, height: h * 0.05)), with: .color(Color(red: 0.16, green: 0.02, blue: 0.05)))
-            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.4, y: 0, width: w * 0.2, height: knobH * 1.1)), with: .color(gold))
-            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.44, y: knobH * 0.15, width: w * 0.07, height: knobH * 0.35)), with: .color(Color(red: 1, green: 0.9, blue: 0.64)))
-            var hl = Path(); hl.move(to: CGPoint(x: w * 0.36, y: top + h * 0.06)); hl.addLine(to: CGPoint(x: w * 0.3, y: h * 0.88))
-            ctx.stroke(hl, with: .color(.white.opacity(0.18)), lineWidth: w * 0.035)
+            /// Half an ellipse from angle a0 to a1 (degrees, clockwise on screen like Android's arcTo).
+            func arc(_ p: inout Path, _ r: CGRect, _ a0: Double, _ sweep: Double, move: Bool) {
+                let n = 24
+                for i in 0...n {
+                    let a = (a0 + sweep * Double(i) / Double(n)) * .pi / 180
+                    let pt = CGPoint(x: r.midX + r.width / 2 * CGFloat(cos(a)), y: r.midY + r.height / 2 * CGFloat(sin(a)))
+                    if i == 0 && move { p.move(to: pt) } else { p.addLine(to: pt) }
+                }
+            }
+            let oy = -0.13 * W
+            let rt = 0.37 * W, rb = 0.47 * W, et = 0.115 * W, eb = 0.14 * W
+            let cx = W / 2
+            let yt = oy + et * 2.6 + W * 0.05
+            let yb = oy + W * 0.82 + et * 1.6 - eb
+            // cast shadow + contact shadow
+            let sc = CGPoint(x: cx + W * 0.06, y: yb + eb * 0.15)
+            var sh = ctx
+            sh.translateBy(x: sc.x, y: sc.y); sh.scaleBy(x: 1, y: 0.32)
+            sh.fill(Path(ellipseIn: rect(0, 0, rb * 1.35, rb * 1.35)), with: .radialGradient(
+                Gradient(stops: [.init(color: .black.opacity(0.6), location: 0.45), .init(color: .clear, location: 1)]),
+                center: .zero, startRadius: 0, endRadius: rb * 1.35))
+            ctx.fill(Path(ellipseIn: rect(cx, yb, rb * 1.02, eb * 1.05)), with: .color(.black.opacity(0.55)))
+            func section(_ f0: CGFloat, _ f1: CGFloat, _ stops: [Gradient.Stop], bevel: Bool) {
+                let y0 = yt + (yb - yt) * f0, y1 = yt + (yb - yt) * f1
+                let r0 = rt + (rb - rt) * f0, r1 = rt + (rb - rt) * f1
+                let e0 = et + (eb - et) * f0, e1 = et + (eb - et) * f1
+                var p = Path()
+                arc(&p, rect(cx, y0, r0, e0), 0, 180, move: true)
+                p.addLine(to: CGPoint(x: cx - r1, y: y1))
+                arc(&p, rect(cx, y1, r1, e1), 180, -180, move: false)
+                p.closeSubpath()
+                ctx.fill(p, with: hgrad(stops, cx - r1, cx + r1))
+                if bevel {
+                    var top = Path(); arc(&top, rect(cx, y0, r0, e0), 0, 180, move: true)
+                    ctx.stroke(top, with: .color(DiceCupView.c(0xFFF2BF, 0.9)), lineWidth: W * 0.006)
+                    var bot = Path(); arc(&bot, rect(cx, y1, r1, e1), 0, 180, move: true)
+                    ctx.stroke(bot, with: .color(DiceCupView.c(0x331F05, 0.8)), lineWidth: W * 0.008)
+                }
+            }
+            section(0, 1, DiceCupView.bodyStops, bevel: false)
+            section(0, 0.09, DiceCupView.goldStops, bevel: true)
+            section(0.86, 0.97, DiceCupView.goldStops, bevel: true)
+            // embossed gold die face
+            let ey = yt + (yb - yt) * 0.53, er = W * 0.1, ex = cx - W * 0.03
+            ctx.stroke(Path(ellipseIn: rect(ex + W * 0.004, ey + W * 0.006, er, er)), with: .color(.black.opacity(0.5)), lineWidth: W * 0.016)
+            ctx.stroke(Path(ellipseIn: rect(ex, ey, er, er)), with: hgrad(DiceCupView.goldStops, ex - er, ex + er), lineWidth: W * 0.014)
+            for (dx, dy) in [(-1.0, -1.0), (1, 1), (0, 0), (1, -1), (-1, 1)] {
+                let px = ex + CGFloat(dx) * er * 0.42, py = ey + CGFloat(dy) * er * 0.42
+                ctx.fill(Path(ellipseIn: rect(px, py, er * 0.15, er * 0.15)), with: .radialGradient(
+                    Gradient(colors: [DiceCupView.c(0xFFF2BF), DiceCupView.c(0x996B1F)]),
+                    center: CGPoint(x: px - er * 0.04, y: py - er * 0.04), startRadius: 0, endRadius: er * 0.15))
+            }
+            // gold lip, then the domed lid
+            ctx.fill(Path(ellipseIn: rect(cx, yt, rt, et)), with: hgrad(DiceCupView.goldStops, cx - rt, cx + rt))
+            let dr = rt * 0.9, de = et * 0.82, dh = et * 1.15
+            var dome = Path()
+            arc(&dome, rect(cx, yt, dr, de), 0, 180, move: true)
+            arc(&dome, rect(cx, yt, dr, de + dh), 180, 180, move: false)
+            dome.closeSubpath()
+            ctx.fill(dome, with: .radialGradient(
+                Gradient(stops: [.init(color: DiceCupView.c(0xD9D9E6), location: 0), .init(color: DiceCupView.c(0x61616B), location: 0.12),
+                                 .init(color: DiceCupView.c(0x1F1F24), location: 0.45), .init(color: DiceCupView.c(0x08080A), location: 1)]),
+                center: CGPoint(x: cx - dr * 0.35, y: yt - dh * 0.75), startRadius: 0, endRadius: dr * 1.05))
+            // knob
+            let kx = cx, ky = yt - dh * 0.95, kr = rt * 0.17
+            ctx.fill(Path(ellipseIn: rect(kx + W * 0.01, ky + kr * 0.55, kr * 1.05, kr * 0.45)), with: .color(.black.opacity(0.45)))
+            ctx.fill(Path(ellipseIn: rect(kx, ky, kr, kr * 0.8)), with: .radialGradient(
+                Gradient(stops: [.init(color: DiceCupView.c(0xFFF7D1), location: 0), .init(color: DiceCupView.c(0xF2C254), location: 0.35),
+                                 .init(color: DiceCupView.c(0x734A0F), location: 1)]),
+                center: CGPoint(x: kx - kr * 0.4, y: ky - kr * 0.4), startRadius: 0, endRadius: kr * 1.1))
         }
-        .frame(width: width, height: width * 0.78)
+        .frame(width: width, height: width * 0.92)
     }
 }
 
@@ -329,6 +395,8 @@ struct Wobble: ViewModifier {
     private let timer = Timer.publish(every: 0.085, on: .main, in: .common).autoconnect()
     func body(content: Content) -> some View {
         content
+            .rotation3DEffect(.degrees(angle * 0.9), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.5)
+            .rotation3DEffect(.degrees(Double(dx) * 1.2 * Double(scale)), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
             .rotationEffect(.degrees(angle), anchor: .bottom)
             .offset(x: dx * scale)
             .animation(.linear(duration: 0.06), value: angle)
@@ -368,7 +436,7 @@ struct MyCupView: View {
                 DiceCupView(width: 250)
                     .scaleEffect(x: 2 - squash, y: squash, anchor: .bottom)
                     .modifier(Wobble(on: vm.cupShaking))
-                    .offset(y: (lifted && !needsRoll ? -112 : 0) + drop)
+                    .offset(y: (lifted && !needsRoll ? -125 : 0) + drop)
                     .animation(.spring(response: 0.35, dampingFraction: 0.6), value: lifted)
                     .onTapGesture {
                         guard !needsRoll else { return }
@@ -376,7 +444,7 @@ struct MyCupView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
             }
-            .frame(height: 205, alignment: .bottom)
+            .frame(height: 240, alignment: .bottom)
             if needsRoll {
                 Text(vm.cupShaking ? "🫨 搖搖搖…停下來就蓋下去!" : "搖手機搖骰盅!(或按住下面的按鈕)")
                     .bold().foregroundColor(kGold).frame(maxWidth: .infinity)
@@ -426,7 +494,7 @@ struct OtherCupView: View {
     let shaking: Bool
     let rolled: Bool
     var body: some View {
-        DiceCupView(width: 44)
+        DiceCupView(width: 48)
             .modifier(Wobble(on: shaking, scale: 0.3))
             .opacity(rolled || shaking ? 1 : 0.45)
     }
