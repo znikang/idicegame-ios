@@ -155,6 +155,7 @@ final class GameServer {
                 self.game.bidLiar(from, (o["c"] as? NSNumber)?.intValue ?? 0, (o["f"] as? NSNumber)?.intValue ?? 0,
                                   (o["z"] as? NSNumber)?.boolValue ?? false)
             case "open": self.game.openLiar(from)
+            case "shaking": self.game.setShaking(from, (o["on"] as? NSNumber)?.boolValue ?? false)
             case "addBot": if from == self.hostId { self.game.addBot() }
             case "removeBot": if from == self.hostId, let id = o["id"] as? String { self.game.removeBot(id) }
             default: break

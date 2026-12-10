@@ -44,6 +44,7 @@ final class Player {
     var place = -1             // finishing order this 局 (0 = first out), -1 = still holding cards
     var emote = ""             // quick reaction (😏 😱 …)
     var emoteSeq = 0
+    var shaking = false        // 吹牛: shaking the dice cup right now (others see it wobble)
 
     init(id: String, name: String, isHost: Bool = false) {
         self.id = id; self.name = name
@@ -276,7 +277,14 @@ final class Game {
         guard liar || (phase == .ROLLING && pendingCall == nil), let p = player(id), p.needsRoll else { return }
         for i in 0..<DICE where !p.taken[i] { p.dice[i] = Int.random(in: 1...6) }
         p.needsRoll = false
+        p.shaking = false
         p.rolls += 1
+    }
+
+    /// 吹牛: start/stop shaking your cup (before you've rolled) — everyone sees it wobble.
+    func setShaking(_ id: String, _ on: Bool) {
+        guard phase == .PLAYING, mode == .liar, let p = player(id) else { return }
+        p.shaking = on && p.needsRoll
     }
 
     /// The current caller re-rolls their own un-taken dice (once per 局), before calling.
@@ -587,7 +595,10 @@ final class Game {
 
     /// How long the host waits before the next bot move (抽鬼牌: quick finger moves, a pause after each draw).
     func botDelayMs() -> Int {
-        if mode == .liar && phase == .PLAYING { return allRolled ? Int.random(in: 1100...2000) : Int.random(in: 500...900) }
+        if mode == .liar && phase == .PLAYING {
+            if allRolled { return Int.random(in: 1100...2000) }
+            return order.contains { $0.isBot && $0.shaking } ? Int.random(in: 900...1500) : Int.random(in: 300...700)
+        }
         guard mode == .oldmaid, phase == .PLAYING else { return Int.random(in: 700...1300) }
         return aim == nil ? Int.random(in: 1500...2100) : Int.random(in: 550...950)
     }
@@ -653,7 +664,7 @@ final class Game {
         for p in players {
             p.inRound = p.connected; p.delta = 0
             for i in 0..<DICE { p.dice[i] = 0; p.taken[i] = false }
-            p.needsRoll = p.connected
+            p.needsRoll = p.connected; p.shaking = false
         }
         let live = order
         guard !live.isEmpty else { return }
@@ -721,7 +732,9 @@ final class Game {
     /// 電腦玩家 for 吹牛: rolls, then either opens a bid that's probably false, or raises to the most
     /// believable bid (mostly faces it holds, sometimes a bluff).
     private func botLiar() -> Bool {
-        if let b = order.first(where: { $0.isBot && $0.needsRoll }) { roll(b.id); return true }
+        // bots shake their cup for a moment, then slam it down
+        if let b = order.first(where: { $0.isBot && $0.needsRoll && $0.shaking }) { roll(b.id); return true }
+        if let b = order.first(where: { $0.isBot && $0.needsRoll }) { b.shaking = true; return true }
         guard allRolled, let b = turnId.flatMap({ player($0) }), b.isBot else { return false }
         if let cur = bid, chance(b, cur.count, cur.face, cur.zhai) < 0.3 + Double.random(in: 0..<0.15) {
             return openLiar(b.id)

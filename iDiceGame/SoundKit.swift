@@ -26,6 +26,67 @@ final class SoundKit {
     private lazy var snapWav: Data = SoundKit.makeSnap()
     private var snapPlayer: AVAudioPlayer?
 
+    private lazy var tickWavs: [Data] = (0..<4).map { _ in SoundKit.makeTick() }
+    private lazy var slamWav: Data = SoundKit.makeSlam()
+    private var tickPlayers: [AVAudioPlayer] = []
+    private var slamPlayer: AVAudioPlayer?
+
+    /// One rattle of dice against the inside of the cup (call repeatedly while shaking).
+    func playShakeTick(volume: Float = 1) {
+        guard let p = try? AVAudioPlayer(data: tickWavs.randomElement()!) else { return }
+        p.volume = volume
+        p.play()
+        tickPlayers.append(p)
+        if tickPlayers.count > 6 { tickPlayers.removeFirst() }
+    }
+
+    /// The cup slammed down on the table.
+    func playSlam() {
+        guard let p = try? AVAudioPlayer(data: slamWav) else { return }
+        p.play()
+        slamPlayer = p
+    }
+
+    private static func pcm16(_ buf: [Double], sr: Int) -> Data {
+        var d = Data(capacity: buf.count * 2)
+        for v in buf {
+            let s = Int16(max(-32767, min(32767, Int(v * 32767))))
+            d.append(UInt8(truncatingIfNeeded: s)); d.append(UInt8(truncatingIfNeeded: s >> 8))
+        }
+        return wavHeader(samples: buf.count, sampleRate: sr) + d
+    }
+
+    private static func makeTick() -> Data {
+        // 2–4 tiny clicks (dice hitting the cup wall) inside ~90 ms
+        let sr = 22050
+        let total = Int(Double(sr) * 0.09)
+        var buf = [Double](repeating: 0, count: total)
+        for _ in 0..<Int.random(in: 2...4) {
+            let s0 = Int.random(in: 0..<(total - 600))
+            let f = Double.random(in: 1800...3600)
+            let amp = Double.random(in: 0.35...0.8)
+            for i in 0..<600 {
+                let t = Double(i) / Double(sr)
+                buf[s0 + i] += amp * exp(-t * 260) * (sin(2 * .pi * f * t) * 0.6 + Double.random(in: -1...1) * 0.4)
+            }
+        }
+        return pcm16(buf.map { $0 * 0.8 }, sr: sr)
+    }
+
+    private static func makeSlam() -> Data {
+        // a low wooden thud plus the dice settling
+        let sr = 22050
+        let total = Int(Double(sr) * 0.45)
+        let buf: [Double] = (0..<total).map { i in
+            let t = Double(i) / Double(sr)
+            let thud = sin(2 * .pi * (95 - 40 * t) * t) * exp(-t * 14) * 0.9
+            let knock = Double.random(in: -1...1) * exp(-t * 90) * 0.5
+            let settle = (0.06...0.2).contains(t) ? Double.random(in: -1...1) * 0.15 * exp(-(t - 0.06) * 30) : 0
+            return (thud + knock + settle) * 0.9
+        }
+        return pcm16(buf, sr: sr)
+    }
+
     /// A card slapped on the table.
     func playCard() {
         guard let p = try? AVAudioPlayer(data: snapWav) else { return }

@@ -48,7 +48,7 @@ extension Game {
                 "dice": shownDice, "taken": shownTaken, "rolls": p.rolls, "ver": p.version,
                 // 大老二: everyone sees how many cards each player holds; only you see your own cards
                 "count": p.hand.count, "score": p.score, "passed": p.passed, "delta": p.delta,
-                "place": p.place, "emote": p.emote, "emoteSeq": p.emoteSeq,
+                "place": p.place, "emote": p.emote, "emoteSeq": p.emoteSeq, "shaking": p.shaking,
                 "stepped": p.steppedThisCall, "usedRegret": p.usedRegret, "needsRoll": p.needsRoll, "inRound": p.inRound,
             ]
             if p.id == you || phase == .REVEAL || phase == .OVER { j["cards"] = p.hand }
@@ -90,6 +90,7 @@ struct PlayerView: Identifiable {
     var place = -1
     var emote = ""
     var emoteSeq = 0
+    var shaking = false
     var takenCount: Int { taken.filter { $0 }.count }
 }
 
@@ -177,7 +178,7 @@ func parseState(_ line: String) -> StateView? {
             hand: (handStr?.isEmpty ?? true) ? nil : handStr, rank: int(j, "rank", -1),
             count: int(j, "count"), cards: (j["cards"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue },
             score: int(j, "score"), passed: bool(j, "passed"), delta: int(j, "delta"),
-            place: int(j, "place", -1), emote: j["emote"] as? String ?? "", emoteSeq: int(j, "emoteSeq")
+            place: int(j, "place", -1), emote: j["emote"] as? String ?? "", emoteSeq: int(j, "emoteSeq"), shaking: bool(j, "shaking")
         ))
     }
     let winner = str("winnerId"); let champ = str("championId"); let caller = str("callerId")
@@ -233,6 +234,7 @@ enum GameIntent {
     static func emote(_ e: String) -> String { j(["t": "emote", "e": e]) }
     static func bid(_ c: Int, _ f: Int, _ z: Bool) -> String { j(["t": "bid", "c": c, "f": f, "z": z]) }
     static func open() -> String { j(["t": "open"]) }
+    static func shaking(_ on: Bool) -> String { j(["t": "shaking", "on": on]) }
     static func removeBot(_ id: String) -> String { j(["t": "removeBot", "id": id]) }
     static func roll() -> String { j(["t": "roll"]) }
     static func call(_ k: Int) -> String { j(["t": "call", "k": k]) }

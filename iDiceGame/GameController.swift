@@ -149,6 +149,61 @@ final class GameController: ObservableObject {
     func emote(_ e: String) { send(GameIntent.emote(e)) }
     func bid(_ c: Int, _ f: Int, _ z: Bool) { send(GameIntent.bid(c, f, z)) }
     func openBid() { send(GameIntent.open()) }
+
+    // MARK: 吹牛 dice cup — shake the phone (or hold the button) to rattle, stop to slam it down
+    @Published private(set) var cupShaking = false
+    @Published private(set) var cupSlams = 0
+    private var shakeStart = Date.distantPast
+    private var lastJolt = Date.distantPast
+    private var holding = false
+    private var slammedRound = -1      // one roll per 局: ignore late jolts after the slam
+    private var cupTimer: Timer?
+
+    private var cupReady: Bool {
+        guard let st = state, st.phase == .PLAYING, st.mode == .liar, !st.spectating, let me = st.me else { return false }
+        return me.needsRoll && st.round != slammedRound
+    }
+
+    private func cupStart() {
+        guard !cupShaking, cupReady else { return }
+        cupShaking = true
+        shakeStart = Date()
+        send(GameIntent.shaking(true))
+        cupTimer?.invalidate()
+        cupTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] t in
+            guard let self else { t.invalidate(); return }
+            guard self.cupShaking else { t.invalidate(); return }
+            if self.holding { return }
+            if Date().timeIntervalSince(self.lastJolt) > 0.45 {
+                if Date().timeIntervalSince(self.shakeStart) > 0.7 { self.cupSlam() }
+                else { self.cupShaking = false; self.send(GameIntent.shaking(false)) }
+            }
+        }
+    }
+
+    private func cupSlam() {
+        guard cupShaking else { return }
+        cupShaking = false
+        cupTimer?.invalidate()
+        if cupReady { roll(); cupSlams += 1; slammedRound = state?.round ?? -1 }
+    }
+
+    /// userAcceleration magnitude (g, gravity removed) from CoreMotion.
+    func motion(_ g: Double) {
+        guard g > 0.7, cupReady else { return }
+        lastJolt = Date()
+        cupStart()
+    }
+
+    /// Press-and-hold the shake button (no-motion fallback).
+    func cupHold(_ down: Bool) {
+        if down { holding = true; lastJolt = Date(); cupStart() }
+        else {
+            holding = false
+            if cupShaking { cupSlam() }
+            else if cupReady { roll(); cupSlams += 1; slammedRound = state?.round ?? -1 }
+        }
+    }
     func removeBot(_ id: String) { send(GameIntent.removeBot(id)) }
     func roll() { send(GameIntent.roll()) }
 
@@ -156,7 +211,7 @@ final class GameController: ObservableObject {
     /// once-per-局 re-roll. Reads the live state, never a stale view.
     func shakeRoll() {
         guard role == .hosting || role == .client, let st = state, !st.spectating, let me = st.me else { return }
-        if st.phase == .PLAYING && st.mode == .liar { if me.needsRoll { roll() }; return }
+        if st.phase == .PLAYING && st.mode == .liar { return }   // the cup handles it (motion)
         guard st.phase == .ROLLING, st.pendingCall == nil else { return }
         if me.needsRoll { roll() }
         else if st.amCaller && st.allRolled && !me.usedRegret { regret() }
