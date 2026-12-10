@@ -151,6 +151,10 @@ final class GameServer {
             case "aim": self.game.aimAt(from, (o["i"] as? NSNumber)?.intValue ?? -1)
             case "shuffle": self.game.shuffleHand(from)
             case "emote": self.game.emote(from, o["e"] as? String ?? "")
+            case "bid":
+                self.game.bidLiar(from, (o["c"] as? NSNumber)?.intValue ?? 0, (o["f"] as? NSNumber)?.intValue ?? 0,
+                                  (o["z"] as? NSNumber)?.boolValue ?? false)
+            case "open": self.game.openLiar(from)
             case "addBot": if from == self.hostId { self.game.addBot() }
             case "removeBot": if from == self.hostId, let id = o["id"] as? String { self.game.removeBot(id) }
             default: break

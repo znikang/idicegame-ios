@@ -147,14 +147,17 @@ final class GameController: ObservableObject {
     func aim(_ i: Int) { send(GameIntent.aim(i)) }
     func shuffleHand() { send(GameIntent.shuffle()) }
     func emote(_ e: String) { send(GameIntent.emote(e)) }
+    func bid(_ c: Int, _ f: Int, _ z: Bool) { send(GameIntent.bid(c, f, z)) }
+    func openBid() { send(GameIntent.open()) }
     func removeBot(_ id: String) { send(GameIntent.removeBot(id)) }
     func roll() { send(GameIntent.roll()) }
 
     /// Shake: roll your dice if you still need to; otherwise, as the caller, use your
     /// once-per-局 re-roll. Reads the live state, never a stale view.
     func shakeRoll() {
-        guard role == .hosting || role == .client, let st = state, st.phase == .ROLLING,
-              st.pendingCall == nil, !st.spectating, let me = st.me else { return }
+        guard role == .hosting || role == .client, let st = state, !st.spectating, let me = st.me else { return }
+        if st.phase == .PLAYING && st.mode == .liar { if me.needsRoll { roll() }; return }
+        guard st.phase == .ROLLING, st.pendingCall == nil else { return }
         if me.needsRoll { roll() }
         else if st.amCaller && st.allRolled && !me.usedRegret { regret() }
     }

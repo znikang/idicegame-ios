@@ -92,6 +92,7 @@ struct ModePickerView: View {
                     Button("🎲 骰子") { vm.setMode(.dice) }.buttonStyle(.bordered).tint(st.mode == .dice ? kGold : .gray)
                     Button("🃏 大老二 2–4 人") { vm.setMode(.bigtwo) }.buttonStyle(.bordered).tint(st.mode == .bigtwo ? kGold : .gray)
                     Button("👻 抽鬼牌") { vm.setMode(.oldmaid) }.buttonStyle(.bordered).tint(st.mode == .oldmaid ? kGold : .gray)
+                    Button("🗣️ 吹牛") { vm.setMode(.liar) }.buttonStyle(.bordered).tint(st.mode == .liar ? kGold : .gray)
                 }
             }
         } else {
@@ -101,7 +102,7 @@ struct ModePickerView: View {
 }
 
 func modeLabel(_ m: Mode) -> String {
-    switch m { case .dice: return "🎲 骰子"; case .bigtwo: return "🃏 大老二"; case .oldmaid: return "👻 抽鬼牌" }
+    switch m { case .dice: return "🎲 骰子"; case .bigtwo: return "🃏 大老二"; case .oldmaid: return "👻 抽鬼牌"; case .liar: return "🗣️ 吹牛" }
 }
 
 /// Lobby helper: why the host can't start yet (nil = OK).

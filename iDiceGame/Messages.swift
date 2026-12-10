@@ -1,7 +1,7 @@
 import Foundation
 
 /// Game/protocol version — bump on every rule or protocol change; must match on Android.
-let GAME_VERSION = "2.1"
+let GAME_VERSION = "2.2"
 
 // Newline-delimited JSON over TCP, byte-for-byte compatible with the Android client/host.
 // Dice are public the whole game, so every player's dice + taken flags are always sent.
@@ -22,6 +22,10 @@ extension Game {
         if let t = drawTarget { o["target"] = t }
         if let a = aim { o["aim"] = a }
         if let l = loserId { o["loserId"] = l }
+        if mode == .liar {
+            o["bids"] = bids.suffix(8).map { ["by": $0.by, "c": $0.count, "f": $0.face, "z": $0.zhai] as [String: Any] }
+            if let ob = openBy { o["openBy"] = ob; o["actual"] = actual }
+        }
         if drawSeq > 0 {
             var d: [String: Any] = ["seq": drawSeq, "by": drawBy ?? "", "from": drawFrom ?? "", "pair": drawPair]
             // only the two players involved know which card moved
@@ -121,6 +125,24 @@ struct StateView {
     var drawFrom: String? = nil
     var drawCard: Int? = nil
     var drawPair: [Int] = []
+    // 吹牛: bids this 局 (latest last)
+    var bids: [BidView] = []
+    var openBy: String? = nil
+    var actual = 0
+    var bid: BidView? { bids.last }
+    var zhai: Bool { bid?.zhai == true }
+    /// Same rule as the host's Game.bidOk, so the picker only offers legal bids.
+    func bidOk(_ c: Int, _ f: Int, _ z0: Bool) -> Bool {
+        guard (1...6).contains(f) else { return false }
+        let z = z0 || f == 1
+        let n = players.filter { $0.connected && $0.inRound }.count
+        if c > n * dice { return false }
+        guard let cur = bid else { return c >= n + (z ? 0 : 1) }
+        if cur.zhai && !z { return false }
+        if z && !cur.zhai { return c >= cur.count }
+        let r = { (x: Int) in x == 1 ? 7 : x }
+        return c > cur.count || (c == cur.count && r(f) > r(cur.face))
+    }
     var amTarget: Bool { you == target }
     var amTurn: Bool { you == turnId }
     func nameOf(_ id: String?) -> String { players.first { $0.id == id }?.name ?? "" }
@@ -180,7 +202,13 @@ func parseState(_ line: String) -> StateView? {
         drawBy: ((o["draw"] as? [String: Any])?["by"] as? String).flatMap { $0.isEmpty ? nil : $0 },
         drawFrom: ((o["draw"] as? [String: Any])?["from"] as? String).flatMap { $0.isEmpty ? nil : $0 },
         drawCard: ((o["draw"] as? [String: Any])?["card"] as? NSNumber)?.intValue,
-        drawPair: ((o["draw"] as? [String: Any])?["pair"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? []
+        drawPair: ((o["draw"] as? [String: Any])?["pair"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? [],
+        bids: (o["bids"] as? [[String: Any]])?.map { b in
+            BidView(by: b["by"] as? String ?? "", count: (b["c"] as? NSNumber)?.intValue ?? 0,
+                    face: (b["f"] as? NSNumber)?.intValue ?? 0, zhai: (b["z"] as? NSNumber)?.boolValue ?? false)
+        } ?? [],
+        openBy: str("openBy").isEmpty ? nil : str("openBy"),
+        actual: int(o, "actual")
     )
 }
 
@@ -203,9 +231,19 @@ enum GameIntent {
     static func aim(_ i: Int) -> String { j(["t": "aim", "i": i]) }
     static func shuffle() -> String { j(["t": "shuffle"]) }
     static func emote(_ e: String) -> String { j(["t": "emote", "e": e]) }
+    static func bid(_ c: Int, _ f: Int, _ z: Bool) -> String { j(["t": "bid", "c": c, "f": f, "z": z]) }
+    static func open() -> String { j(["t": "open"]) }
     static func removeBot(_ id: String) -> String { j(["t": "removeBot", "id": id]) }
     static func roll() -> String { j(["t": "roll"]) }
     static func call(_ k: Int) -> String { j(["t": "call", "k": k]) }
     static func regret() -> String { j(["t": "regret"]) }
     static func take(_ idx: [Int]) -> String { j(["t": "take", "idx": idx]) }
+}
+
+struct BidView: Equatable {
+    let by: String
+    let count: Int
+    let face: Int
+    let zhai: Bool
+    var label: String { "\(count) 個 \(face)" + (zhai ? " 齋" : "") }
 }

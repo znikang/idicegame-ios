@@ -12,7 +12,10 @@ let MAX_TAKE = 3   // 每次喊拿出最多 3 顆
 
 enum Phase: String { case LOBBY, ROLLING, PLAYING, REVEAL, OVER }   // ROLLING = 骰子, PLAYING = 大老二
 
-enum Mode: String { case dice, bigtwo, oldmaid }
+enum Mode: String { case dice, bigtwo, oldmaid, liar }
+
+/// 吹牛: "count 個 face"; zhai = 齋 (1 不當百搭).
+struct Bid { let by: String; let count: Int; let face: Int; let zhai: Bool }
 
 let BIGTWO_MAX = 4
 
@@ -115,6 +118,14 @@ final class Game {
     var drawPair: [Int] = []
     var loserId: String?
     private var outCount = 0
+
+    // 吹牛 state (valid during PLAYING): turnId bids next or opens
+    var bid: Bid?
+    var bids: [Bid] = []
+    var zhai: Bool { bid?.zhai == true }
+    var openBy: String?
+    var actual = 0
+    private var liarStarter: String?
     private var botHovers = 0     // how many more cards a drawing bot points at before it draws
     private var reacted = ""      // last thing a bot reacted to (so it reacts once)
 
@@ -144,6 +155,7 @@ final class Game {
     func setConnected(_ id: String, _ on: Bool) {
         player(id)?.connected = on
         if phase == .PLAYING && !on && mode == .oldmaid { oldMaidLeave(id); return }
+        if phase == .PLAYING && !on && mode == .liar { liarLeave(id); return }
         if phase == .ROLLING {
             if pendingCall == nil { normalizeCaller() } else { checkStepDone() }
         }
@@ -183,7 +195,7 @@ final class Game {
     var botsActive: Bool { hasBots && (phase == .ROLLING || phase == .PLAYING) }
 
     func botMove() -> Bool {
-        if phase == .PLAYING { return mode == .oldmaid ? botOldMaid() : botBigTwo() }
+        if phase == .PLAYING { return mode == .oldmaid ? botOldMaid() : (mode == .liar ? botLiar() : botBigTwo()) }
         guard phase == .ROLLING else { return false }
         let live = order
         // 1. roll
@@ -241,6 +253,7 @@ final class Game {
     private func beginRound() {
         if mode == .bigtwo { beginBigTwo(); return }
         if mode == .oldmaid { beginOldMaid(); return }
+        if mode == .liar { beginLiar(); return }
         phase = .ROLLING
         winnerId = nil; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = nil
@@ -259,7 +272,8 @@ final class Game {
 
     /// A player rolls their own un-taken dice (button or shake). Nothing is rolled automatically.
     func roll(_ id: String) {
-        guard phase == .ROLLING, pendingCall == nil, let p = player(id), p.needsRoll else { return }
+        let liar = phase == .PLAYING && mode == .liar
+        guard liar || (phase == .ROLLING && pendingCall == nil), let p = player(id), p.needsRoll else { return }
         for i in 0..<DICE where !p.taken[i] { p.dice[i] = Int.random(in: 1...6) }
         p.needsRoll = false
         p.rolls += 1
@@ -346,6 +360,7 @@ final class Game {
         remaining = DICE; callerIndex = 0; pendingCall = nil
         turnId = nil; lastPlay = nil; lastBy = nil; passes = 0; mustInclude = nil
         aim = nil; drawBy = nil; drawFrom = nil; drawCard = nil; drawPair = []; loserId = nil
+        bid = nil; bids = []; openBy = nil; actual = 0; liarStarter = nil
         for p in players {
             p.place = -1
             p.score = 0; p.delta = 0; p.hand = []; p.passed = false
@@ -572,6 +587,7 @@ final class Game {
 
     /// How long the host waits before the next bot move (抽鬼牌: quick finger moves, a pause after each draw).
     func botDelayMs() -> Int {
+        if mode == .liar && phase == .PLAYING { return allRolled ? Int.random(in: 1100...2000) : Int.random(in: 500...900) }
         guard mode == .oldmaid, phase == .PLAYING else { return Int.random(in: 700...1300) }
         return aim == nil ? Int.random(in: 1500...2100) : Int.random(in: 550...950)
     }
@@ -604,5 +620,122 @@ final class Game {
             return true
         }
         return draw(b.id, min(max(a, 0), n - 1))
+    }
+
+    // MARK: - 吹牛
+
+    /// 1 is the biggest face when comparing bids of the same count.
+    private func faceRank(_ f: Int) -> Int { f == 1 ? 7 : f }
+
+    /// The smallest count allowed for the first bid: 人數+1 (齋: 人數).
+    func liarMin(_ z: Bool) -> Int { order.count + (z ? 0 : 1) }
+
+    /// Is "c 個 f" (齋 if z or f == 1) a legal next bid?
+    func bidOk(_ c: Int, _ f: Int, _ z0: Bool) -> Bool {
+        guard (1...6).contains(f) else { return false }
+        let z = z0 || f == 1
+        if c > order.count * DICE { return false }
+        guard let cur = bid else { return c >= liarMin(z) }
+        if cur.zhai && !z { return false }                  // once 齋, stays 齋
+        if z && !cur.zhai { return c >= cur.count }        // 改喊齋: same count is enough
+        return c > cur.count || (c == cur.count && faceRank(f) > faceRank(cur.face))
+    }
+
+    /// How many dice on the table count for "x 個 f".
+    func countFace(_ f: Int, _ z: Bool) -> Int {
+        order.reduce(0) { $0 + $1.dice.filter { d in d == f || (!z && f != 1 && d == 1) }.count }
+    }
+
+    private func beginLiar() {
+        phase = .PLAYING
+        winnerId = nil; tie = false; loserId = nil
+        bid = nil; bids = []; openBy = nil; actual = 0
+        for p in players {
+            p.inRound = p.connected; p.delta = 0
+            for i in 0..<DICE { p.dice[i] = 0; p.taken[i] = false }
+            p.needsRoll = p.connected
+        }
+        let live = order
+        guard !live.isEmpty else { return }
+        // 輸的人先喊; round 1 (or if they left) by seat
+        if let s = liarStarter, live.contains(where: { $0.id == s }) { turnId = s }
+        else { turnId = live[max(0, round - 1) % live.count].id }
+    }
+
+    /// Bid "c 個 f" (齋 if z) on your turn.
+    @discardableResult
+    func bidLiar(_ id: String, _ c: Int, _ f: Int, _ z: Bool) -> Bool {
+        guard phase == .PLAYING, mode == .liar, id == turnId, allRolled, bidOk(c, f, z) else { return false }
+        let b = Bid(by: id, count: c, face: f, zhai: z || f == 1)
+        bid = b; bids.append(b)
+        turnId = nextAfter(id)
+        return true
+    }
+
+    /// 開! Count the table: the bid stands → the opener loses, otherwise the bidder loses.
+    @discardableResult
+    func openLiar(_ id: String) -> Bool {
+        guard phase == .PLAYING, mode == .liar, id == turnId, let b = bid else { return false }
+        openBy = id
+        actual = countFace(b.face, b.zhai)
+        let loser = actual >= b.count ? id : b.by
+        endLiar(loser, loser == id ? b.by : id)
+        return true
+    }
+
+    private func endLiar(_ loser: String?, _ winner: String?) {
+        phase = .REVEAL
+        turnId = nil; tie = false
+        loserId = loser; winnerId = winner
+        liarStarter = loser
+        for p in order { p.delta = 0 }
+        if let l = loser.flatMap({ player($0) }) { l.delta = -1; l.score -= 1 }
+        if let w = winner.flatMap({ player($0) }) { w.wins += 1 }
+    }
+
+    private func liarLeave(_ id: String) {
+        let live = order
+        if live.count < 2 { endLiar(nil, live.first?.id); return }
+        if turnId == id { turnId = nextAfter(id) }
+    }
+
+    /// P(at least `need` successes in `n` tries with chance `p`).
+    private func atLeast(_ need: Int, _ n: Int, _ p: Double) -> Double {
+        if need <= 0 { return 1 }
+        if need > n { return 0 }
+        var sum = 0.0
+        var c = 1.0
+        for k in 0...n {
+            if k > 0 { c = c * Double(n - k + 1) / Double(k) }
+            if k >= need { sum += c * pow(p, Double(k)) * pow(1 - p, Double(n - k)) }
+        }
+        return sum
+    }
+
+    private func chance(_ me: Player, _ c: Int, _ f: Int, _ z: Bool) -> Double {
+        let own = me.dice.filter { d in d == f || (!z && f != 1 && d == 1) }.count
+        let unknown = (order.count - 1) * DICE
+        return atLeast(c - own, unknown, (z || f == 1) ? 1.0 / 6 : 1.0 / 3)
+    }
+
+    /// 電腦玩家 for 吹牛: rolls, then either opens a bid that's probably false, or raises to the most
+    /// believable bid (mostly faces it holds, sometimes a bluff).
+    private func botLiar() -> Bool {
+        if let b = order.first(where: { $0.isBot && $0.needsRoll }) { roll(b.id); return true }
+        guard allRolled, let b = turnId.flatMap({ player($0) }), b.isBot else { return false }
+        if let cur = bid, chance(b, cur.count, cur.face, cur.zhai) < 0.3 + Double.random(in: 0..<0.15) {
+            return openLiar(b.id)
+        }
+        let base = bid?.count ?? liarMin(true)
+        var best: Bid?
+        var bestScore = -1e9
+        for c in base...(base + 2) { for f in 1...6 { for z in [false, true] {
+            guard bidOk(c, f, z) else { continue }
+            let zz = z || f == 1
+            let score = chance(b, c, f, zz) - Double(c - base) * 0.08 + Double.random(in: 0..<0.25)
+            if score > bestScore { bestScore = score; best = Bid(by: b.id, count: c, face: f, zhai: zz) }
+        } } }
+        guard let pick = best else { return bid != nil ? openLiar(b.id) : false }
+        return bidLiar(b.id, pick.count, pick.face, pick.zhai)
     }
 }
