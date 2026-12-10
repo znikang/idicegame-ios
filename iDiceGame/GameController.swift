@@ -36,7 +36,16 @@ final class GameController: ObservableObject {
 
     /// Rebuild the lobby QR from the current IP (call again after turning Personal Hotspot on).
     func refreshInvite() {
-        guard role == .hosting, let s = server, let p = hostPort, let ip = localIPv4() else { invite = nil; return }
+        guard role == .hosting, let s = server, let p = hostPort else { invite = nil; return }
+        // iPhone 個人熱點: the host typed its hotspot name/password once (Apple doesn't let apps read it)
+        let d = UserDefaults.standard
+        let ssid = (d.string(forKey: "hotspotSSID") ?? "").trimmingCharacters(in: .whitespaces)
+        if d.bool(forKey: "hotspotOn") && !ssid.isEmpty, let ip = localIPv4(hotspot: true) {
+            invite = Invite(host: ip, port: p, code: s.code, hostName: hostName,
+                            ssid: ssid, pass: d.string(forKey: "hotspotPass") ?? "", security: "wpa2")
+            return
+        }
+        guard let ip = localIPv4() else { invite = nil; return }
         invite = Invite(host: ip, port: p, code: s.code, hostName: hostName)
     }
 

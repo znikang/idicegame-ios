@@ -41,7 +41,9 @@ struct Invite {
 }
 
 /// This phone's LAN IPv4: the Personal Hotspot bridge (bridge100) if it's on, else Wi-Fi (en0).
-func localIPv4() -> String? {
+/// With `hotspot`, the Personal Hotspot address — iPhone's hotspot gateway is always 172.20.10.1,
+/// and bridge100 only appears once someone has joined.
+func localIPv4(hotspot: Bool = false) -> String? {
     var found: [String: String] = [:]
     var ifaddr: UnsafeMutablePointer<ifaddrs>?
     guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
@@ -55,6 +57,7 @@ func localIPv4() -> String? {
             found[String(cString: ifa.ifa_name)] = String(cString: buf)
         }
     }
+    if hotspot { return found["bridge100"] ?? "172.20.10.1" }
     return found["bridge100"] ?? found["en0"] ?? found.first(where: { $0.key.hasPrefix("en") })?.value
 }
 

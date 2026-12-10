@@ -145,6 +145,11 @@ private struct HeaderView: View {
 struct LobbyView: View {
     @ObservedObject var vm: GameController
     let st: StateView
+    @AppStorage("hotspotOn") private var hotspotOn = false
+    @AppStorage("hotspotSSID") private var hotspotSSID = ""
+    @AppStorage("hotspotPass") private var hotspotPass = ""
+    @State private var showHotspot = false
+    private var hotspotKey: String { hotspotOn ? hotspotSSID + "\u{1}" + hotspotPass : "" }
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 14) {
@@ -156,15 +161,33 @@ struct LobbyView: View {
                             .frame(width: 200, height: 200)
                             .padding(10).background(Color.white).cornerRadius(12)
                         Text("其他人用 App 或相機掃這個 QR code 就能加入").font(.footnote).foregroundColor(.secondary)
+                        if let s = inv.ssid {
+                            Text("掃了會自動連上熱點「\(s)」").font(.caption).foregroundColor(kGold)
+                        }
                     } else {
                         Text("取得網路位址中…").foregroundColor(.secondary)
                     }
-                    Text("沒有 Wi-Fi?到「設定 → 個人熱點」打開熱點,讓大家先連上你的熱點,再按「更新 QR」。")
-                        .font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
+                    DisclosureGroup(isExpanded: $showHotspot) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("1. 到「設定 → 個人熱點」打開「允許其他人加入」。\n2. 在下面填熱點名稱(就是這支 iPhone 的名稱)和密碼,App 會記住。\n3. 打開下面的開關,別人掃 QR code 就會自動連上你的熱點並進房。")
+                                .font(.caption).foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            TextField("熱點名稱(iPhone 名稱)", text: $hotspotSSID)
+                                .textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.never)
+                            TextField("熱點密碼", text: $hotspotPass)
+                                .textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.never)
+                            Toggle("QR code 帶入我的熱點", isOn: $hotspotOn)
+                        }
+                        .padding(.top, 6)
+                    } label: {
+                        Text("沒有 Wi-Fi?用 iPhone 個人熱點").font(.subheadline)
+                    }
+                    .tint(kGold)
                     Button("更新 QR") { vm.refreshInvite() }.buttonStyle(.bordered)
                 }
                 .frame(maxWidth: .infinity)
-                .onAppear { vm.refreshInvite() }
+                .onAppear { vm.refreshInvite(); showHotspot = hotspotOn }
+                .onChange(of: hotspotKey) { _ in vm.refreshInvite() }
             }
             Text("玩家(\(st.players.filter { $0.connected }.count))").bold()
             ForEach(st.players.filter { $0.connected }) { p in
