@@ -115,6 +115,8 @@ final class Game {
     var drawPair: [Int] = []
     var loserId: String?
     private var outCount = 0
+    private var botHovers = 0     // how many more cards a drawing bot points at before it draws
+    private var reacted = ""      // last thing a bot reacted to (so it reacts once)
 
     var remaining = DICE        // dice still to be taken out this 局
     var callerIndex = 0         // index into the connected-players order
@@ -568,11 +570,39 @@ final class Game {
         aim = nil
     }
 
-    /// 電腦玩家 for 抽鬼牌: point at a card or two, then draw at random.
+    /// How long the host waits before the next bot move (抽鬼牌: quick finger moves, a pause after each draw).
+    func botDelayMs() -> Int {
+        guard mode == .oldmaid, phase == .PLAYING else { return Int.random(in: 700...1300) }
+        return aim == nil ? Int.random(in: 1500...2100) : Int.random(in: 550...950)
+    }
+
+    /// 電腦玩家 for 抽鬼牌. A drawing bot hovers over 2–4 cards before it commits, so you can watch its finger;
+    /// a bot being drawn from reacts to where the finger is (honestly, mostly) and gloats when its joker is taken.
     private func botOldMaid() -> Bool {
-        guard let b = turnId.flatMap { player($0) }, b.isBot, let t = drawTarget.flatMap { player($0) }, !t.hand.isEmpty else { return false }
-        if aim == nil && Int.random(in: 0..<3) != 0 { aim = Int.random(in: 0..<t.hand.count); return true }
-        let i = (aim != nil && Int.random(in: 0..<3) != 0) ? aim! : Int.random(in: 0..<t.hand.count)
-        return draw(b.id, i)
+        guard let tid = turnId, let t = drawTarget.flatMap({ player($0) }), !t.hand.isEmpty else { return false }
+        if drawSeq > 0 && drawCard == Cards.JOKER && reacted != "d\(drawSeq)" {
+            reacted = "d\(drawSeq)"
+            if let from = drawFrom.flatMap({ player($0) }), from.isBot, Int.random(in: 0..<3) != 0 { emote(from.id, "😈"); return true }
+            if let by = drawBy.flatMap({ player($0) }), by.isBot, Int.random(in: 0..<3) != 0 { emote(by.id, "😱"); return true }
+        }
+        if t.isBot, let a = aim, t.hand.indices.contains(a), reacted != "a\(drawSeq):\(a)" {
+            reacted = "a\(drawSeq):\(a)"
+            if Int.random(in: 0..<5) < 3 {
+                let joker = t.hand[a] == Cards.JOKER
+                let honest = Int.random(in: 0..<5) < 3
+                emote(t.id, (joker == honest ? ["😏", "🤫", "😈"] : ["😱", "🙏"]).randomElement()!)
+                return true
+            }
+        }
+        guard let b = player(tid), b.isBot else { return false }
+        let n = t.hand.count
+        guard let a = aim else { botHovers = Int.random(in: 1...3); aim = Int.random(in: 0..<n); return true }
+        if botHovers > 0 && n > 1 {
+            botHovers -= 1
+            var j = Int.random(in: 0..<(n - 1)); if j >= a { j += 1 }
+            aim = j
+            return true
+        }
+        return draw(b.id, min(max(a, 0), n - 1))
     }
 }

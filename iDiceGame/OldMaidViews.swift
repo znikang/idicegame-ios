@@ -114,6 +114,13 @@ private struct CardRowView: View {
 struct PlayOldMaidView: View {
     @ObservedObject var vm: GameController
     let st: StateView
+    @State private var picked: Int?     // your own pick shows instantly; tap it again to pull it out
+
+    private var shownAim: Int? { st.amTurn ? (picked ?? st.aim) : st.aim }
+    private func pick(_ i: Int) {
+        if i == shownAim { vm.draw(i); picked = nil }
+        else { picked = i; vm.aim(i); UISelectionFeedbackGenerator().selectionChanged() }
+    }
 
     private var target: PlayerView? { st.players.first { $0.id == st.target } }
     private let pink = Color(red: 1, green: 0.54, blue: 0.5)
@@ -146,8 +153,8 @@ struct PlayOldMaidView: View {
                 .font(.subheadline).bold().foregroundColor(st.amTurn || st.amTarget ? kGold : .primary)
             FeltTray(spacing: 4, vertical: 14) {
                 if let t = target, !st.amTarget {
-                    CardRowView(cards: Array(repeating: nil, count: t.count), cw: 44, aim: st.aim, aimColor: kGold,
-                                onTap: st.amTurn ? { (i: Int) in vm.aim(i) } : nil)
+                    CardRowView(cards: Array(repeating: nil, count: t.count), cw: 44, aim: shownAim, aimColor: kGold,
+                                onTap: st.amTurn ? { (i: Int) in pick(i) } : nil)
                 } else {
                     Text(st.amTarget ? "他正在挑你的牌 👇" : " ").foregroundColor(.white.opacity(0.75)).frame(height: 40)
                 }
@@ -160,10 +167,10 @@ struct PlayOldMaidView: View {
                 }
             }
             if st.amTurn {
-                Button { if let a = st.aim { vm.draw(a) } } label: {
-                    Text(st.aim == nil ? "先點一張牌" : "抽這張!").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 6)
+                Button { if let a = shownAim { vm.draw(a); picked = nil } } label: {
+                    Text(shownAim == nil ? "先選一張牌" : "抽這張!(或再點一下那張牌)").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
-                .buttonStyle(GoldButtonStyle()).disabled(st.aim == nil)
+                .buttonStyle(GoldButtonStyle()).disabled(shownAim == nil)
             }
             Spacer(minLength: 0)
             if let me = st.me, !st.spectating {
@@ -191,9 +198,87 @@ struct PlayOldMaidView: View {
             }
         }
         .padding(16)
+        .overlay { DrawRevealView(st: st) }
         .onChange(of: st.drawSeq) { _ in
+            picked = nil
             SoundKit.shared.playCard()
             if st.drawCard == Cards.JOKER { UIImpactFeedbackGenerator(style: .heavy).impactOccurred() }
+        }
+        .onChange(of: st.turnId) { _ in picked = nil }
+        .onChange(of: st.aim) { a in
+            if a == nil { picked = nil }
+            if st.amTarget && a != nil { UISelectionFeedbackGenerator().selectionChanged() }   // feel the finger on your cards
+        }
+    }
+}
+
+/// The moment of the draw: the card is pulled out face down, then flips — for the drawer (what you got)
+/// and the one drawn from (what you lost). Everyone else sees the back slide by. Keyed by drawSeq.
+private struct DrawRevealView: View {
+    let st: StateView
+    @State private var shownSeq: Int?
+    @State private var active = false
+    @State private var rise: CGFloat = 0
+    @State private var flipped = false
+    @State private var fade: Double = 1
+
+    private var mine: Bool { st.drawBy == st.you || st.drawFrom == st.you }
+
+    var body: some View {
+        ZStack {
+            if active {
+                let card = st.drawCard
+                let joker = card == Cards.JOKER && mine
+                (joker ? Color(red: 0.48, green: 0.25, blue: 0.77).opacity(0.6) : Color.black.opacity(0.4)).ignoresSafeArea()
+                VStack(spacing: 20) {
+                    ZStack {
+                        if flipped, let c = card { CardFaceView(card: c, width: 110) } else { CardBackView(width: 110) }
+                    }
+                    .rotation3DEffect(.degrees(flipped ? 0 : 180), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+                    .scaleEffect(0.6 + 0.6 * rise)
+                    .offset(y: (1 - rise) * 420)
+                    Text(caption(joker: joker)).font(.system(size: 24, weight: .black)).foregroundColor(.white)
+                    if flipped && st.drawBy == st.you && !st.drawPair.isEmpty {
+                        HStack(spacing: 6) { ForEach(st.drawPair, id: \.self) { CardFaceView(card: $0, width: 46) } }
+                    }
+                }
+            }
+        }
+        .opacity(fade)
+        .allowsHitTesting(false)
+        .onAppear { shownSeq = st.drawSeq }
+        .onChange(of: st.drawSeq) { seq in
+            guard seq != shownSeq, seq > 0 else { return }
+            shownSeq = seq
+            run(seq)
+        }
+    }
+
+    private func caption(joker: Bool) -> String {
+        if !mine { return "\(st.nameOf(st.drawBy)) 抽走 \(st.nameOf(st.drawFrom)) 一張" + (st.drawPair.isEmpty ? "" : " → 配對!") }
+        if !flipped { return st.drawBy == st.you ? "抽到…" : "被抽走…" }
+        if joker { return st.drawBy == st.you ? "😱 鬼牌!" : "😏 鬼牌送出去了!" }
+        if st.drawBy == st.you { return st.drawPair.isEmpty ? "沒配到…" : "配對!丟掉一對 ✨" }
+        return "被抽走了"
+    }
+
+    private func run(_ seq: Int) {
+        rise = 0; flipped = false; fade = 1; active = true
+        withAnimation(.easeOut(duration: 0.38)) { rise = 1 }
+        let canFlip = mine && st.drawCard != nil
+        if canFlip {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.63) {
+                guard shownSeq == seq else { return }
+                withAnimation(.easeInOut(duration: 0.42)) { flipped = true }
+            }
+        }
+        let hold = (canFlip ? 1.05 : 0.63) + (st.drawCard == Cards.JOKER ? 1.3 : 1.0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + hold) {
+            guard shownSeq == seq else { return }
+            withAnimation(.easeIn(duration: 0.3)) { fade = 0 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + hold + 0.32) {
+            if shownSeq == seq { active = false }
         }
     }
 }

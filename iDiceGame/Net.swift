@@ -180,7 +180,7 @@ final class GameServer {
     private func scheduleBots() {
         guard !botPending, game.botsActive else { return }
         botPending = true
-        q.asyncAfter(deadline: .now() + .milliseconds(Int.random(in: 700...1300))) { [weak self] in
+        q.asyncAfter(deadline: .now() + .milliseconds(game.botDelayMs())) { [weak self] in
             guard let self else { return }
             self.botPending = false
             if self.game.botMove() { self.publish() }
