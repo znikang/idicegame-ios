@@ -23,7 +23,10 @@ struct ContentView: View {
                 VStack { ProgressView(); Text(vm.status.isEmpty ? "連線中…" : vm.status).padding(.top, 8) }
             }
         }
-        .tint(kAccent)
+        .tint(kGold)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(CasinoBackground().ignoresSafeArea())
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -36,13 +39,14 @@ struct HomeView: View {
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
-            Text("🎲 骰子對戰").font(.system(size: 36, weight: .black))
+            Text("🎲 骰子對戰").font(.system(size: 38, weight: .black)).foregroundColor(kGold)
+                .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
             Text("同一個 Wi-Fi 就能一起玩・拿出比牌").foregroundColor(.secondary)
             TextField("你的名字", text: $name)
                 .textFieldStyle(.roundedBorder).padding(.top, 20)
             Button(action: onHost) {
                 Text("開房間(當房主)").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 8)
-            }.buttonStyle(.borderedProminent)
+            }.buttonStyle(GoldButtonStyle())
             Button(action: onBrowse) {
                 Text("找房間加入").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 8)
             }.buttonStyle(.bordered)
@@ -71,8 +75,8 @@ struct RoomListView: View {
                             Text("\(r.hostName) 的房間").font(.headline)
                             Text("房號 \(r.code)").font(.footnote).foregroundColor(.secondary)
                         }
-                        Spacer(); Text("加入 →").foregroundColor(kAccent)
-                    }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                        Spacer(); Text("加入 →").foregroundColor(kGold)
+                    }.padding().casinoPanel()
                 }.buttonStyle(.plain)
             }
             Spacer()
@@ -121,12 +125,12 @@ struct LobbyView: View {
                     ForEach([1, 3, 5, 10], id: \.self) { n in
                         Button("\(n) 局") { vm.setRounds(n) }
                             .buttonStyle(.bordered)
-                            .tint(st.rounds == n ? kAccent : .gray)
+                            .tint(st.rounds == n ? kGold : .gray)
                     }
                 }
                 Button { vm.startGame() } label: {
                     Text("開始遊戲").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 6)
-                }.buttonStyle(.borderedProminent).padding(.top, 8)
+                }.buttonStyle(GoldButtonStyle()).padding(.top, 8)
             } else {
                 Text("等房主開始…").foregroundColor(.secondary)
             }
@@ -206,7 +210,7 @@ struct PlayView: View {
         if st.pendingCall == nil && me.needsRoll {
             Button { vm.roll() } label: {
                 Text("🎲 擲骰(或搖手機)").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 8)
-            }.buttonStyle(.borderedProminent)
+            }.buttonStyle(GoldButtonStyle())
         } else if st.pendingCall == nil {
             if st.amCaller && st.allRolled {
                 if !me.usedRegret {
@@ -217,7 +221,7 @@ struct PlayView: View {
                 Text("喊要大家拿出幾顆:").font(.subheadline).foregroundColor(.secondary)
                 HStack {
                     ForEach(1...max(1, st.remaining), id: \.self) { k in
-                        Button("\(k) 顆") { vm.call(k) }.buttonStyle(.borderedProminent)
+                        Button("\(k) 顆") { vm.call(k) }.buttonStyle(GoldButtonStyle())
                     }
                 }
             }
@@ -228,7 +232,7 @@ struct PlayView: View {
             Button { vm.take(Array(picks)); picks = [] } label: {
                 Text("拿出這 \(picks.count) 顆").frame(maxWidth: .infinity).padding(.vertical, 4)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(GoldButtonStyle())
             .disabled(picks.count != k)
         }
     }
@@ -268,12 +272,12 @@ struct RevealView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HeaderView(st: st, onLeave: { vm.leave() })
                 Text(st.tie ? "平手!" : "這局贏家:" + (st.players.first { $0.id == st.winnerId }?.name ?? ""))
-                    .font(.title2).bold().foregroundColor(st.tie ? .primary : kAccent)
+                    .font(.title2).bold().foregroundColor(st.tie ? .primary : kGold)
                 ForEach(ranked) { p in ResultRow(p: p, win: p.id == st.winnerId) }
                 if st.amHost {
                     Button { vm.nextRound() } label: {
                         Text(st.round >= st.rounds ? "看總結果" : "下一局").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }.buttonStyle(.borderedProminent).padding(.top, 8)
+                    }.buttonStyle(GoldButtonStyle()).padding(.top, 8)
                 } else { Text("等房主繼續…").foregroundColor(.secondary) }
             }.padding(20)
         }
@@ -287,15 +291,14 @@ private struct ResultRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text((win ? "🏆 " : "") + p.name).bold()
-                Spacer(); Text(p.hand ?? "").foregroundColor(kAccent).bold()
+                Spacer(); Text(p.hand ?? "").foregroundColor(kGold).bold()
             }
             FeltTray(rim: 4, spacing: 6, vertical: 12) {
                 ForEach(0..<p.dice.count, id: \.self) { i in DieView(value: p.dice[i], size: 38, animateOnAppear: false) }
             }
         }
         .padding(14)
-        .background(win ? kAccent.opacity(0.14) : Color(.secondarySystemBackground))
-        .cornerRadius(12)
+        .casinoPanel(highlight: win)
     }
 }
 
@@ -320,7 +323,7 @@ struct OverView: View {
                 if st.amHost {
                     Button { vm.restart() } label: {
                         Text("再玩一場").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(GoldButtonStyle())
                 }
                 Button { vm.leave() } label: {
                     Text("離開").frame(maxWidth: .infinity).padding(.vertical, 6)

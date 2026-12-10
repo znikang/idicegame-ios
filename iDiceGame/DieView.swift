@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 
-let kAccent = Color(red: 0.231, green: 0.431, blue: 0.961)   // 0x3B6EF5
 
 // MARK: a real 3D die: a cube rotated by a quaternion, projected with perspective, lit, with pips.
 // Same math as the Android version so both look alike.
@@ -105,7 +104,8 @@ private struct RGB {
     }
 }
 private let WHITE = RGB(r: 1, g: 1, b: 1)
-private let ACCENT = RGB(r: 0.231, g: 0.431, b: 0.961)
+private let ACCENT = RGB(r: 0.89, g: 0.71, b: 0.29)
+private let ACCENT_DARK = RGB(r: 0.48, g: 0.33, b: 0.06)
 private let RED = RGB(r: 0.83, g: 0.18, b: 0.18)
 
 private struct DieStyle { var face: RGB; var pip: RGB; var redOne: Bool; var outline: Bool; var blank: Bool; var alpha: Double }
@@ -138,7 +138,7 @@ private func drawDie3D(_ ctx: GraphicsContext, q: Quat, cx: Double, cy: Double, 
             }
         }
         ctx.fill(poly(rounded), with: .color(st.face.color(lum, st.alpha)))
-        if st.outline { ctx.stroke(poly([c0, c1, c2, c3]), with: .color(kAccent), lineWidth: 2.5) }
+        if st.outline { ctx.stroke(poly([c0, c1, c2, c3]), with: .color(kGold), lineWidth: 2.5) }
         if st.blank { continue }
         for (a, b) in pips(f.value) {
             let pr = f.value == 1 ? 0.27 : 0.17
@@ -185,7 +185,7 @@ struct DieView: View {
     private var style: DieStyle {
         let blank = !(1...6).contains(value)
         let face = selected ? WHITE.mix(ACCENT, 0.22) : (taken ? RGB(r: 0.85, g: 0.85, b: 0.85) : WHITE)
-        let pip = taken ? RGB(r: 0.55, g: 0.55, b: 0.55) : (selected ? ACCENT : RGB(r: 0.11, g: 0.14, b: 0.20))
+        let pip = taken ? RGB(r: 0.55, g: 0.55, b: 0.55) : (selected ? ACCENT_DARK : RGB(r: 0.11, g: 0.14, b: 0.20))
         return DieStyle(face: face, pip: pip, redOne: !taken && !selected, outline: selected,
                         blank: blank, alpha: blank ? 0.55 : 1)
     }
