@@ -109,8 +109,8 @@ private struct HeaderView: View {
             }
             Spacer(); Button("離開", action: onLeave)
         }
-        if !st.hostVer.isEmpty && st.hostVer != GAME_VERSION {
-            Text("⚠ 版本不同:房主 v\(st.hostVer),你 v\(GAME_VERSION)。請大家都更新到最新版,否則可能不同步。")
+        if st.hostVer != GAME_VERSION {
+            Text("⚠ 版本不同:房主 \(st.hostVer.isEmpty ? "是舊版" : "v" + st.hostVer),你 v\(GAME_VERSION)。請大家都更新到最新版,否則可能不同步。")
                 .font(.footnote).foregroundColor(Color(red: 1, green: 0.54, blue: 0.5))
         }
     }
@@ -158,6 +158,8 @@ struct LobbyView: View {
 
 // MARK: Play
 
+private struct MyRoll: Equatable { var dice: [Int]; var needsRoll: Bool; var round: Int }
+
 struct PlayView: View {
     @ObservedObject var vm: GameController
     let st: StateView
@@ -167,7 +169,7 @@ struct PlayView: View {
     private var stepKey: String { "\(st.round)-\(st.remaining)-\(st.pendingCall ?? -1)" }
     private var needsRoll: Bool { st.pendingCall == nil && (me?.needsRoll ?? false) }
     private var canRegret: Bool { st.amCaller && st.pendingCall == nil && st.allRolled && !(me?.usedRegret ?? true) }
-    private var myDiceKey: String { (me?.dice.map(String.init).joined(separator: ",") ?? "") + "#\(st.round)" }
+    private var myRoll: MyRoll { MyRoll(dice: me?.dice ?? [], needsRoll: me?.needsRoll ?? true, round: st.round) }
 
     var body: some View {
         ScrollView {
@@ -186,11 +188,11 @@ struct PlayView: View {
                 }
             }.padding(20)
         }
-        .onChange(of: myDiceKey) { _ in
-            if let me, !me.needsRoll, me.dice.contains(where: { (1...6).contains($0) }) { SoundKit.shared.playRoll() }
+        .onChange(of: myRoll) { r in   // use the new value, not `self` (may be the previous render)
+            if !r.needsRoll && r.dice.contains(where: { (1...6).contains($0) }) { SoundKit.shared.playRoll() }
         }
         .onChange(of: stepKey) { _ in picks = [] }
-        .onShake { if needsRoll { vm.roll() } else if canRegret { vm.regret() } }
+        .onShake { vm.shakeRoll() }
     }
 
     @ViewBuilder private var banner: some View {

@@ -165,6 +165,8 @@ private func sample(_ keys: [Quat], _ p: Double) -> Quat {
 /// A 3D die. Tumbles whenever `value` changes: lifts off, spins through random orientations
 /// (every face shows its real pips), slows down, lands on `value` and squashes.
 /// `taken` dice are committed (grey); `selected` dice are picked this step.
+private struct DieKey: Equatable { var value: Int; var taken: Bool; var rollKey: Int }
+
 struct DieView: View {
     let value: Int
     var size: CGFloat = 56
@@ -181,6 +183,7 @@ struct DieView: View {
     @State private var start: Date?
     @State private var running = false
     @State private var rollID = 0
+    @State private var last = DieKey(value: 0, taken: false, rollKey: 0)
     private static let dur = 0.9
 
     private var style: DieStyle {
@@ -207,15 +210,22 @@ struct DieView: View {
         .contentShape(Rectangle())
         .onTapGesture { if enabled { onTap() } }
         .onAppear {
+            last = DieKey(value: value, taken: taken, rollKey: rollKey)
             keys = [restQuat(value)]
-            if animateOnAppear && !taken && animatable { tumble() }
+            if animateOnAppear && !taken && Self.animatable(value) { tumble(to: value) }
         }
-        .onChange(of: value) { _ in
-            if taken || !animatable {
-                rollID += 1; running = false; start = nil; keys = [restQuat(value)]
-            } else { tumble() }
+        // Decide only from the values handed to us here: inside onChange, `self` can still be
+        // the previous render, so reading value/taken directly made dice tumble when they were
+        // merely taken out or cleared (and landed on the old face).
+        .onChange(of: DieKey(value: value, taken: taken, rollKey: rollKey)) { k in
+            let prev = last
+            last = k
+            if k.taken || !Self.animatable(k.value) {
+                rollID += 1; running = false; start = nil; keys = [restQuat(k.value)]
+            } else if prev.value != k.value || prev.rollKey != k.rollKey {
+                tumble(to: k.value)
+            }
         }
-        .onChange(of: rollKey) { _ in if animatable && !taken { tumble() } }
     }
 
     private func scene(_ pose: (q: Quat, lift: Double, squash: Double)) -> some View {
@@ -236,7 +246,7 @@ struct DieView: View {
         .allowsHitTesting(false)
     }
 
-    private var animatable: Bool { value == -1 || (1...6).contains(value) }
+    private static func animatable(_ v: Int) -> Bool { v == -1 || (1...6).contains(v) }
 
     private func pose(at now: Date) -> (q: Quat, lift: Double, squash: Double) {
         guard let start, keys.count > 1 else { return (keys.first ?? restQuat(value), 0, 1) }
@@ -255,11 +265,11 @@ struct DieView: View {
         return (q, lift, squash)
     }
 
-    private func tumble() {
+    private func tumble(to target: Int) {
         rollID += 1
         let my = rollID
         let q0 = pose(at: Date()).q
-        keys = [q0, .random(), .random(), restQuat(value)]
+        keys = [q0, .random(), .random(), restQuat(target)]
         start = Date()
         running = true
         let end = delay + Self.dur

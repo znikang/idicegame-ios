@@ -68,6 +68,15 @@ final class GameController: ObservableObject {
     func nextRound() { send(GameIntent.next()) }
     func restart() { send(GameIntent.restart()) }
     func roll() { send(GameIntent.roll()) }
+
+    /// Shake: roll your dice if you still need to; otherwise, as the caller, use your
+    /// once-per-局 re-roll. Reads the live state, never a stale view.
+    func shakeRoll() {
+        guard role == .hosting || role == .client, let st = state, st.phase == .ROLLING,
+              st.pendingCall == nil, !st.spectating, let me = st.me else { return }
+        if me.needsRoll { roll() }
+        else if st.amCaller && st.allRolled && !me.usedRegret { regret() }
+    }
     func call(_ k: Int) { send(GameIntent.call(k)) }
     func regret() { send(GameIntent.regret()) }
     func take(_ idx: [Int]) { send(GameIntent.take(idx)) }
