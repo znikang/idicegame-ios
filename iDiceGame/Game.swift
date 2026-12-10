@@ -19,6 +19,7 @@ final class Player {
     var steppedThisCall: Bool  // has completed this step's take-out
     var usedRegret: Bool       // used the once-per-局 re-roll
     var needsRoll = false      // must roll (button / shake) before play continues
+    var inRound = false        // playing this 局 (false = joined mid-game, watching)
     var wins: Int
     var connected: Bool
     var isHost: Bool
@@ -90,7 +91,7 @@ final class Game {
 
     func player(_ id: String) -> Player? { players.first { $0.id == id } }
     var hostId: String { players.first { $0.isHost }!.id }
-    private var order: [Player] { players.filter { $0.connected } }
+    private var order: [Player] { players.filter { $0.connected && (phase == .LOBBY || $0.inRound) } }
     var allRolled: Bool { order.allSatisfy { !$0.needsRoll } }
     var callerId: String? { let o = order; return o.isEmpty ? nil : o[callerIndex % o.count].id }
 
@@ -113,7 +114,7 @@ final class Game {
     func configureRounds(_ n: Int) { if phase == .LOBBY { rounds = min(20, max(1, n)) } }
 
     func start() {
-        guard phase == .LOBBY, !order.isEmpty else { return }
+        guard phase == .LOBBY, players.filter({ $0.connected }).count >= 2 else { return }
         round = 1
         beginRound()
     }
@@ -128,6 +129,7 @@ final class Game {
             p.steppedThisCall = false
             p.usedRegret = false
             p.needsRoll = true
+            p.inRound = p.connected
         }
     }
 
@@ -215,7 +217,7 @@ final class Game {
         remaining = DICE; callerIndex = 0; pendingCall = nil
         for p in players {
             p.wins = 0; p.taken = Array(repeating: false, count: DICE)
-            p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false
+            p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false; p.inRound = false
         }
     }
 }

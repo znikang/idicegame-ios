@@ -128,9 +128,11 @@ struct LobbyView: View {
                             .tint(st.rounds == n ? kGold : .gray)
                     }
                 }
+                let enough = st.players.filter { $0.connected }.count >= 2
+                if !enough { Text("至少要 2 位玩家才能開始,等其他人加入…").foregroundColor(.secondary) }
                 Button { vm.startGame() } label: {
                     Text("開始遊戲").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 6)
-                }.buttonStyle(GoldButtonStyle()).padding(.top, 8)
+                }.buttonStyle(GoldButtonStyle()).padding(.top, 8).disabled(!enough)
             } else {
                 Text("等房主開始…").foregroundColor(.secondary)
             }
@@ -155,11 +157,15 @@ struct PlayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HeaderView(st: st, onLeave: { vm.leave() })
-                banner
-                myArea
+                if st.spectating {
+                    Text("本局觀戰中,下一局自動加入").font(.headline).foregroundColor(kGold)
+                } else {
+                    banner
+                    myArea
+                }
                 Divider().padding(.vertical, 4)
                 Text("其他玩家").font(.subheadline).bold().foregroundColor(.secondary)
-                ForEach(st.players.filter { $0.connected && $0.id != st.you }) { p in
+                ForEach(st.players.filter { $0.connected && $0.inRound && $0.id != st.you }) { p in
                     OpponentRow(p: p, isCaller: p.id == st.callerId, pending: st.pendingCall != nil)
                 }
             }.padding(20)
@@ -265,7 +271,7 @@ struct RevealView: View {
     @ObservedObject var vm: GameController
     let st: StateView
     private var ranked: [PlayerView] {
-        st.players.filter { $0.connected }.sorted { $0.rank > $1.rank || ($0.rank == $1.rank && ($0.dice.reduce(0,+)) > ($1.dice.reduce(0,+))) }
+        st.players.filter { $0.connected && $0.inRound }.sorted { $0.rank > $1.rank || ($0.rank == $1.rank && ($0.dice.reduce(0,+)) > ($1.dice.reduce(0,+))) }
     }
     var body: some View {
         ScrollView {

@@ -21,7 +21,7 @@ extension Game {
                 "id": p.id, "name": p.name, "wins": p.wins,
                 "connected": p.connected, "host": p.isHost,
                 "dice": p.dice, "taken": p.taken.map { $0 ? 1 : 0 },
-                "stepped": p.steppedThisCall, "usedRegret": p.usedRegret, "needsRoll": p.needsRoll,
+                "stepped": p.steppedThisCall, "usedRegret": p.usedRegret, "needsRoll": p.needsRoll, "inRound": p.inRound,
             ]
             if phase == .REVEAL || phase == .OVER {
                 let h = Poker.eval(p.dice)
@@ -46,6 +46,7 @@ struct PlayerView: Identifiable {
     let stepped: Bool
     let usedRegret: Bool
     let needsRoll: Bool
+    let inRound: Bool
     let hand: String?
     let rank: Int
     var takenCount: Int { taken.filter { $0 }.count }
@@ -70,7 +71,8 @@ struct StateView {
     var me: PlayerView? { players.first { $0.id == you } }
     var amHost: Bool { you == hostId }
     var amCaller: Bool { you == callerId }
-    var allRolled: Bool { players.filter { $0.connected }.allSatisfy { !$0.needsRoll } }
+    var allRolled: Bool { players.filter { $0.connected && $0.inRound }.allSatisfy { !$0.needsRoll } }
+    var spectating: Bool { phase != .LOBBY && me?.inRound == false }
     var callerName: String { players.first { $0.id == callerId }?.name ?? "" }
 }
 
@@ -92,7 +94,7 @@ func parseState(_ line: String) -> StateView? {
         players.append(PlayerView(
             id: j["id"] as? String ?? "", name: j["name"] as? String ?? "",
             wins: int(j, "wins"), connected: bool(j, "connected", true), host: bool(j, "host"),
-            dice: dice, taken: taken, stepped: bool(j, "stepped"), usedRegret: bool(j, "usedRegret"), needsRoll: bool(j, "needsRoll"),
+            dice: dice, taken: taken, stepped: bool(j, "stepped"), usedRegret: bool(j, "usedRegret"), needsRoll: bool(j, "needsRoll"), inRound: bool(j, "inRound", true),
             hand: (handStr?.isEmpty ?? true) ? nil : handStr, rank: int(j, "rank", -1)
         ))
     }
