@@ -5,6 +5,8 @@ import AVFoundation
 final class SoundKit {
     static let shared = SoundKit()
     private let wav: Data
+    private lazy var winWav: Data = SoundKit.makeFanfare()
+    private var winPlayer: AVAudioPlayer?
     private var player: AVAudioPlayer?
 
     private init() {
@@ -19,6 +21,46 @@ final class SoundKit {
         p.prepareToPlay()
         p.play()
         player = p   // keep a strong ref until the next play
+    }
+
+    /// A short bright fanfare for the round winner / champion.
+    func playWin() {
+        guard let p = try? AVAudioPlayer(data: winWav) else { return }
+        p.volume = 0.8
+        p.prepareToPlay()
+        p.play()
+        winPlayer = p
+    }
+
+    private static func makeFanfare() -> Data {
+        let sr = 22050.0
+        // quick rising arpeggio, then a held major chord
+        let notes: [(freqs: [Double], start: Double, len: Double)] = [
+            ([392.00], 0.00, 0.16), ([523.25], 0.09, 0.16), ([659.25], 0.18, 0.16), ([783.99], 0.27, 0.18),
+            ([1046.50, 783.99, 659.25], 0.38, 0.95),
+        ]
+        let total = Int(sr * 1.4)
+        var buf = [Float](repeating: 0, count: total)
+        for n in notes {
+            let s0 = Int(n.start * sr), len = Int(n.len * sr)
+            for f in n.freqs {
+                for i in 0..<len where s0 + i < total {
+                    let t = Double(i) / sr
+                    let env = min(1, t / 0.006) * exp(-t * (n.len > 0.5 ? 2.6 : 9))
+                    let w = sin(2 * .pi * f * t) + 0.35 * sin(4 * .pi * f * t) + 0.12 * sin(6 * .pi * f * t)
+                    buf[s0 + i] += Float(w * env / Double(n.freqs.count))
+                }
+            }
+        }
+        let peak = max(0.0001, buf.map { abs($0) }.max() ?? 1)
+        let scale = 0.85 / peak
+        var pcm = Data(capacity: total * 2)
+        for s in buf {
+            let v = Int16(max(-32767, min(32767, Int(s * scale * 32767))))
+            pcm.append(UInt8(truncatingIfNeeded: v))
+            pcm.append(UInt8(truncatingIfNeeded: v >> 8))
+        }
+        return wavHeader(samples: total, sampleRate: Int(sr)) + pcm
     }
 
     private static func makeRattle() -> Data {

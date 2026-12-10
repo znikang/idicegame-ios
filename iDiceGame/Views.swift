@@ -362,41 +362,93 @@ private struct OpponentRow: View {
 struct RevealView: View {
     @ObservedObject var vm: GameController
     let st: StateView
+    /// Suspense: rows flip open from last place up to the winner, one beat at a time.
+    @State private var step = 0
+    @State private var celebrate = false
+
     private var ranked: [PlayerView] {
-        st.players.filter { $0.connected && $0.inRound }.sorted { $0.rank > $1.rank || ($0.rank == $1.rank && ($0.dice.reduce(0,+)) > ($1.dice.reduce(0,+))) }
+        st.players.filter { $0.connected && $0.inRound }.sorted {
+            if $0.id == st.winnerId { return true }
+            if $1.id == st.winnerId { return false }
+            return $0.rank > $1.rank || ($0.rank == $1.rank && $0.dice.reduce(0, +) > $1.dice.reduce(0, +))
+        }
     }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HeaderView(st: st, onLeave: { vm.leave() }, onRules: { vm.showRules = true })
-                Text(st.tie ? "平手!" : "這局贏家:" + (st.players.first { $0.id == st.winnerId }?.name ?? ""))
-                    .font(.title2).bold().foregroundColor(st.tie ? .primary : kGold)
-                ForEach(ranked) { p in ResultRow(p: p, win: p.id == st.winnerId) }
-                if st.amHost {
-                    Button { vm.nextRound() } label: {
-                        Text(st.round >= st.rounds ? "看總結果" : "下一局").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }.buttonStyle(GoldButtonStyle()).padding(.top, 8)
-                } else { Text("等房主繼續…").foregroundColor(.secondary) }
-            }.padding(20)
+        let rows = ranked
+        let n = rows.count
+        ZStack(alignment: .top) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HeaderView(st: st, onLeave: { vm.leave() }, onRules: { vm.showRules = true })
+                    Group {
+                        if celebrate {
+                            Text(st.tie ? "平手!" : "🏆 這局贏家:" + (st.players.first { $0.id == st.winnerId }?.name ?? ""))
+                                .font(.title2).bold().foregroundColor(st.tie ? .primary : kGold)
+                                .shadow(color: kGold.opacity(st.tie ? 0 : 0.7), radius: 8)
+                                .transition(.scale(scale: 0.3).combined(with: .opacity))
+                        } else {
+                            Text("開牌中…").font(.title2).bold().foregroundColor(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, p in
+                        let k = n - 1 - i            // reveal order: last place first
+                        RevealRow(p: p, win: p.id == st.winnerId,
+                                  open: step >= 2 * k + 1, showHand: step >= 2 * k + 2,
+                                  glow: celebrate && p.id == st.winnerId)
+                    }
+                    if st.amHost {
+                        Button { vm.nextRound() } label: {
+                            Text(st.round >= st.rounds ? "看總結果" : "下一局").frame(maxWidth: .infinity).padding(.vertical, 6)
+                        }.buttonStyle(GoldButtonStyle()).padding(.top, 8)
+                        .opacity(celebrate ? 1 : 0.4)
+                    } else { Text("等房主繼續…").foregroundColor(.secondary) }
+                }.padding(20)
+            }
+            if celebrate && !st.tie { ConfettiView() }
+        }
+        .task {
+            for s in 1...(2 * n + 1) {
+                try? await Task.sleep(nanoseconds: 550_000_000)
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { step = s }
+            }
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.55)) { celebrate = true }
+            if !st.tie {
+                SoundKit.shared.playWin()
+                Celebrate.haptic()
+            }
         }
     }
 }
 
-private struct ResultRow: View {
+private struct RevealRow: View {
     let p: PlayerView
     let win: Bool
+    let open: Bool
+    let showHand: Bool
+    let glow: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text((win ? "🏆 " : "") + p.name).bold()
-                Spacer(); Text(p.hand ?? "").foregroundColor(kGold).bold()
+                Text((glow ? "🏆 " : "") + p.name).bold()
+                    .scaleEffect(glow ? 1.08 : 1, anchor: .leading)
+                Spacer()
+                Text(p.hand ?? "")
+                    .font(.headline).foregroundColor(kGold)
+                    .scaleEffect(showHand ? 1 : 0.2)
+                    .opacity(showHand ? 1 : 0)
             }
             FeltTray(rim: 4, spacing: 6, vertical: 12) {
-                ForEach(0..<p.dice.count, id: \.self) { i in DieView(value: p.dice[i], size: 38, animateOnAppear: false) }
+                ForEach(0..<p.dice.count, id: \.self) { i in
+                    // covered until this row's turn, then each die tumbles open
+                    DieView(value: open ? p.dice[i] : -1, size: 38, animateOnAppear: false, delay: Double(i) * 0.07)
+                }
             }
         }
         .padding(14)
-        .casinoPanel(highlight: win)
+        .casinoPanel(highlight: glow)
+        .modifier(WinnerGlow(on: glow))
     }
 }
 
@@ -405,28 +457,63 @@ private struct ResultRow: View {
 struct OverView: View {
     @ObservedObject var vm: GameController
     let st: StateView
+    @State private var shown = false
+    @State private var shine = false
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                HeaderView(st: st, onLeave: { vm.leave() }, onRules: { vm.showRules = true })
-                Text("🏆").font(.system(size: 54))
-                Text((st.players.first { $0.id == st.championId }?.name).map { "\($0) 獲勝!" } ?? "平手!")
-                    .font(.title).bold()
-                ForEach(st.players.filter { $0.connected }.sorted { $0.wins > $1.wins }) { p in
-                    HStack {
-                        Text((p.id == st.championId ? "👑 " : "") + p.name)
-                        Spacer(); Text("\(p.wins) 勝").bold()
+        let champ = st.players.first { $0.id == st.championId }
+        ZStack(alignment: .top) {
+            ScrollView {
+                VStack(spacing: 14) {
+                    HeaderView(st: st, onLeave: { vm.leave() }, onRules: { vm.showRules = true })
+                    Text(champ == nil ? "🤝" : "🏆").font(.system(size: 84))
+                        .scaleEffect(shown ? 1 : 0.1)
+                        .rotationEffect(.degrees(shown ? 0 : -40))
+                        .shadow(color: kGold.opacity(shine ? 0.9 : 0.3), radius: shine ? 24 : 8)
+                    Text(champ.map { "\($0.name) 獲勝!" } ?? "平手!")
+                        .font(.system(size: 34, weight: .black))
+                        .foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0.9, blue: 0.55), kGold,
+                                                                 Color(red: 0.8, green: 0.55, blue: 0.15)],
+                                                        startPoint: .top, endPoint: .bottom))
+                        .shadow(color: kGold.opacity(shine ? 0.8 : 0.2), radius: shine ? 16 : 4)
+                        .scaleEffect(shown ? 1 : 0.4)
+                        .opacity(shown ? 1 : 0)
+                    if champ != nil {
+                        Text("總冠軍").font(.headline).foregroundColor(.secondary).opacity(shown ? 1 : 0)
                     }
-                }
-                if st.amHost {
-                    Button { vm.restart() } label: {
-                        Text("再玩一場").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }.buttonStyle(GoldButtonStyle())
-                }
-                Button { vm.leave() } label: {
-                    Text("離開").frame(maxWidth: .infinity).padding(.vertical, 6)
-                }.buttonStyle(.bordered)
-            }.padding(20)
+                    ForEach(Array(st.players.filter { $0.connected }.sorted { $0.wins > $1.wins }.enumerated()), id: \.element.id) { i, p in
+                        HStack {
+                            Text((p.id == st.championId ? "👑 " : "") + p.name).bold(p.id == st.championId)
+                            Spacer(); Text("\(p.wins) 勝").bold()
+                        }
+                        .padding(12)
+                        .casinoPanel(highlight: p.id == st.championId)
+                        .opacity(shown ? 1 : 0)
+                        .offset(y: shown ? 0 : 30)
+                        .animation(.spring(response: 0.5, dampingFraction: 0.7).delay(0.5 + Double(i) * 0.12), value: shown)
+                    }
+                    if st.amHost {
+                        Button { vm.restart() } label: {
+                            Text("再玩一場").frame(maxWidth: .infinity).padding(.vertical, 6)
+                        }.buttonStyle(GoldButtonStyle())
+                    }
+                    Button { vm.leave() } label: {
+                        Text("離開").frame(maxWidth: .infinity).padding(.vertical, 6)
+                    }.buttonStyle(.bordered)
+                }.padding(20)
+            }
+            if champ != nil {
+                ConfettiView(count: 120)
+                ConfettiView(rain: true, count: 160, duration: 6)
+            }
+        }
+        .onAppear {
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.5).delay(0.15)) { shown = true }
+            withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true).delay(0.8)) { shine = true }
+            if champ != nil {
+                SoundKit.shared.playWin()
+                Celebrate.haptic()
+            }
         }
     }
 }
