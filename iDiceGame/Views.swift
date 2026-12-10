@@ -258,7 +258,7 @@ private struct OpponentRow: View {
             }
             FeltTray(rim: 4, spacing: 6, vertical: 12) {
                 ForEach(0..<p.dice.count, id: \.self) { i in
-                    DieView(value: p.dice[i], size: 34, taken: p.taken[i], animateOnAppear: false, delay: Double(i) * 0.04)
+                    DieView(value: p.dice[i], size: 34, taken: p.taken[i], animateOnAppear: false, delay: Double(i) * 0.04, rollKey: p.rolls)
                 }
             }
         }

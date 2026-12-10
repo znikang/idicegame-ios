@@ -174,6 +174,7 @@ struct DieView: View {
     var animateOnAppear: Bool = true
     var delay: Double = 0        // stagger a row of dice
     var haptic: Bool = false
+    var rollKey: Int = 0         // bumps when a covered (opponent) die is rolled
     var onTap: () -> Void = {}
 
     @State private var keys: [Quat] = []
@@ -183,6 +184,9 @@ struct DieView: View {
     private static let dur = 0.9
 
     private var style: DieStyle {
+        if value == -1 {   // rolled but covered (an opponent's die)
+            return DieStyle(face: RGB(r: 0.42, g: 0.10, b: 0.16), pip: WHITE, redOne: false, outline: false, blank: true, alpha: 1)
+        }
         let blank = !(1...6).contains(value)
         let face = selected ? WHITE.mix(ACCENT, 0.22) : (taken ? RGB(r: 0.85, g: 0.85, b: 0.85) : WHITE)
         let pip = taken ? RGB(r: 0.55, g: 0.55, b: 0.55) : (selected ? ACCENT_DARK : RGB(r: 0.11, g: 0.14, b: 0.20))
@@ -196,7 +200,7 @@ struct DieView: View {
                 // a fresh, always-ticking timeline while the die is in the air
                 TimelineView(.animation) { tl in scene(pose(at: tl.date)) }
             } else {
-                scene((restQuat(value), 0, 1))   // at rest: always show the real value
+                scene((restQuat(max(0, value)), 0, 1))   // at rest: always show the real value
             }
         }
         .frame(width: size, height: size)
@@ -204,13 +208,14 @@ struct DieView: View {
         .onTapGesture { if enabled { onTap() } }
         .onAppear {
             keys = [restQuat(value)]
-            if animateOnAppear && !taken && (1...6).contains(value) { tumble() }
+            if animateOnAppear && !taken && animatable { tumble() }
         }
         .onChange(of: value) { _ in
-            if taken || !(1...6).contains(value) {
+            if taken || !animatable {
                 rollID += 1; running = false; start = nil; keys = [restQuat(value)]
             } else { tumble() }
         }
+        .onChange(of: rollKey) { _ in if animatable && !taken { tumble() } }
     }
 
     private func scene(_ pose: (q: Quat, lift: Double, squash: Double)) -> some View {
@@ -230,6 +235,8 @@ struct DieView: View {
         .frame(width: size * 1.8, height: size * 2.6)
         .allowsHitTesting(false)
     }
+
+    private var animatable: Bool { value == -1 || (1...6).contains(value) }
 
     private func pose(at now: Date) -> (q: Quat, lift: Double, squash: Double) {
         guard let start, keys.count > 1 else { return (keys.first ?? restQuat(value), 0, 1) }

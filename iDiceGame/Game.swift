@@ -20,6 +20,8 @@ final class Player {
     var usedRegret: Bool       // used the once-per-局 re-roll
     var needsRoll = false      // must roll (button / shake) before play continues
     var inRound = false        // playing this 局 (false = joined mid-game, watching)
+    var rolls = 0              // bumps on every roll/re-roll (others animate a hidden roll)
+    var stepPicks: [Int] = []  // taken this step, hidden from others until the step ends
     var wins: Int
     var connected: Bool
     var isHost: Bool
@@ -127,6 +129,7 @@ final class Game {
             p.dice = Array(repeating: 0, count: DICE)   // 0 = not rolled yet; each player rolls their own
             p.taken = Array(repeating: false, count: DICE)
             p.steppedThisCall = false
+            p.stepPicks = []
             p.usedRegret = false
             p.needsRoll = true
             p.inRound = p.connected
@@ -138,6 +141,7 @@ final class Game {
         guard phase == .ROLLING, pendingCall == nil, let p = player(id), p.needsRoll else { return }
         for i in 0..<DICE where !p.taken[i] { p.dice[i] = Int.random(in: 1...6) }
         p.needsRoll = false
+        p.rolls += 1
     }
 
     /// The current caller re-rolls their own un-taken dice (once per 局), before calling.
@@ -146,6 +150,7 @@ final class Game {
               let p = player(id), !p.usedRegret else { return }
         for i in 0..<DICE where !p.taken[i] { p.dice[i] = Int.random(in: 1...6) }
         p.usedRegret = true
+        p.rolls += 1
     }
 
     /// The current caller declares how many dice everyone takes out this step.
@@ -153,7 +158,7 @@ final class Game {
         guard phase == .ROLLING, pendingCall == nil, id == callerId, allRolled,
               k >= 1, k <= remaining else { return }
         pendingCall = k
-        for p in players { p.steppedThisCall = false }
+        for p in players { p.steppedThisCall = false; p.stepPicks = [] }
     }
 
     /// A player commits exactly `pendingCall` of their un-taken dice.
@@ -164,6 +169,7 @@ final class Game {
         guard picks.count == k else { return }
         for i in picks { p.taken[i] = true }
         p.steppedThisCall = true
+        p.stepPicks = picks
         checkStepDone()
     }
 
@@ -173,6 +179,7 @@ final class Game {
         guard !live.isEmpty, live.allSatisfy({ $0.steppedThisCall }) else { return }
         remaining -= k
         pendingCall = nil
+        for p in players { p.stepPicks = [] }   // this step's picks are revealed now
         if remaining <= 0 { reveal(); return }
         // un-taken dice go blank; everyone rolls their own again before the next call
         for p in players { for i in 0..<DICE where !p.taken[i] { p.dice[i] = 0 }; p.needsRoll = true }

@@ -17,10 +17,16 @@ extension Game {
         if let pc = pendingCall { o["pendingCall"] = pc }
         var arr: [[String: Any]] = []
         for p in players {
+            // Hidden information: you see your own dice; others' dice show only once taken out
+            // (and only after the whole step is done). -1 = rolled but covered, 0 = not rolled yet.
+            let all = phase == .REVEAL || phase == .OVER || p.id == you
+            let open = (0..<DICE).map { i in all || (p.taken[i] && !(pendingCall != nil && p.stepPicks.contains(i))) }
+            let shownDice = (0..<DICE).map { i in open[i] ? p.dice[i] : (p.dice[i] == 0 ? 0 : -1) }
+            let shownTaken = (0..<DICE).map { i in p.taken[i] && open[i] ? 1 : 0 }
             var j: [String: Any] = [
                 "id": p.id, "name": p.name, "wins": p.wins,
                 "connected": p.connected, "host": p.isHost,
-                "dice": p.dice, "taken": p.taken.map { $0 ? 1 : 0 },
+                "dice": shownDice, "taken": shownTaken, "rolls": p.rolls,
                 "stepped": p.steppedThisCall, "usedRegret": p.usedRegret, "needsRoll": p.needsRoll, "inRound": p.inRound,
             ]
             if phase == .REVEAL || phase == .OVER {
@@ -47,6 +53,7 @@ struct PlayerView: Identifiable {
     let usedRegret: Bool
     let needsRoll: Bool
     let inRound: Bool
+    let rolls: Int
     let hand: String?
     let rank: Int
     var takenCount: Int { taken.filter { $0 }.count }
@@ -94,7 +101,7 @@ func parseState(_ line: String) -> StateView? {
         players.append(PlayerView(
             id: j["id"] as? String ?? "", name: j["name"] as? String ?? "",
             wins: int(j, "wins"), connected: bool(j, "connected", true), host: bool(j, "host"),
-            dice: dice, taken: taken, stepped: bool(j, "stepped"), usedRegret: bool(j, "usedRegret"), needsRoll: bool(j, "needsRoll"), inRound: bool(j, "inRound", true),
+            dice: dice, taken: taken, stepped: bool(j, "stepped"), usedRegret: bool(j, "usedRegret"), needsRoll: bool(j, "needsRoll"), inRound: bool(j, "inRound", true), rolls: int(j, "rolls"),
             hand: (handStr?.isEmpty ?? true) ? nil : handStr, rank: int(j, "rank", -1)
         ))
     }
