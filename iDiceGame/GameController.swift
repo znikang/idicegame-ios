@@ -130,6 +130,8 @@ final class GameController: ObservableObject {
     func startGame() { send(GameIntent.start()) }
     func nextRound() { send(GameIntent.next()) }
     func restart() { send(GameIntent.restart()) }
+    func addBot() { send(GameIntent.addBot()) }
+    func removeBot(_ id: String) { send(GameIntent.removeBot(id)) }
     func roll() { send(GameIntent.roll()) }
 
     /// Shake: roll your dice if you still need to; otherwise, as the caller, use your

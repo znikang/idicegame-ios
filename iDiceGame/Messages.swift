@@ -1,7 +1,7 @@
 import Foundation
 
 /// Game/protocol version — bump on every rule or protocol change; must match on Android.
-let GAME_VERSION = "1.7"
+let GAME_VERSION = "1.8"
 
 // Newline-delimited JSON over TCP, byte-for-byte compatible with the Android client/host.
 // Dice are public the whole game, so every player's dice + taken flags are always sent.
@@ -28,7 +28,7 @@ extension Game {
             let shownTaken = (0..<DICE).map { i in p.taken[i] && open[i] ? 1 : 0 }
             var j: [String: Any] = [
                 "id": p.id, "name": p.name, "wins": p.wins,
-                "connected": p.connected, "host": p.isHost,
+                "connected": p.connected, "host": p.isHost, "bot": p.isBot,
                 "dice": shownDice, "taken": shownTaken, "rolls": p.rolls, "ver": p.version,
                 "stepped": p.steppedThisCall, "usedRegret": p.usedRegret, "needsRoll": p.needsRoll, "inRound": p.inRound,
             ]
@@ -50,6 +50,7 @@ struct PlayerView: Identifiable {
     let wins: Int
     let connected: Bool
     let host: Bool
+    let bot: Bool
     let dice: [Int]
     let taken: [Bool]
     let stepped: Bool
@@ -105,7 +106,7 @@ func parseState(_ line: String) -> StateView? {
         let handStr = j["hand"] as? String
         players.append(PlayerView(
             id: j["id"] as? String ?? "", name: j["name"] as? String ?? "",
-            wins: int(j, "wins"), connected: bool(j, "connected", true), host: bool(j, "host"),
+            wins: int(j, "wins"), connected: bool(j, "connected", true), host: bool(j, "host"), bot: bool(j, "bot"),
             dice: dice, taken: taken, stepped: bool(j, "stepped"), usedRegret: bool(j, "usedRegret"), needsRoll: bool(j, "needsRoll"), inRound: bool(j, "inRound", true), rolls: int(j, "rolls"), ver: j["ver"] as? String ?? "",
             hand: (handStr?.isEmpty ?? true) ? nil : handStr, rank: int(j, "rank", -1)
         ))
@@ -133,6 +134,8 @@ enum GameIntent {
     static func start() -> String { j(["t": "start"]) }
     static func next() -> String { j(["t": "next"]) }
     static func restart() -> String { j(["t": "restart"]) }
+    static func addBot() -> String { j(["t": "addBot"]) }
+    static func removeBot(_ id: String) -> String { j(["t": "removeBot", "id": id]) }
     static func roll() -> String { j(["t": "roll"]) }
     static func call(_ k: Int) -> String { j(["t": "call", "k": k]) }
     static func regret() -> String { j(["t": "regret"]) }

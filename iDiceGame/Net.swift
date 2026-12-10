@@ -142,6 +142,8 @@ final class GameServer {
             case "start": if from == self.hostId { self.game.start() }
             case "next": if from == self.hostId { self.game.next() }
             case "restart": if from == self.hostId { self.game.restart() }
+            case "addBot": if from == self.hostId { self.game.addBot() }
+            case "removeBot": if from == self.hostId, let id = o["id"] as? String { self.game.removeBot(id) }
             default: break
             }
             self.publish()
@@ -159,6 +161,20 @@ final class GameServer {
         for (cid, line) in clients { line.send(game.toJson(you: cid)) }
         if let st = parseState(game.toJson(you: hostId)) {
             DispatchQueue.main.async { self.onState(st) }
+        }
+        scheduleBots()
+    }
+
+    /// 電腦玩家: make one move after a short, human-ish pause; each move publishes,
+    /// which schedules the next, until no bot has anything to do.
+    private var botPending = false
+    private func scheduleBots() {
+        guard !botPending, game.phase == .ROLLING, game.hasBots else { return }
+        botPending = true
+        q.asyncAfter(deadline: .now() + .milliseconds(Int.random(in: 700...1300))) { [weak self] in
+            guard let self else { return }
+            self.botPending = false
+            if self.game.botMove() { self.publish() }
         }
     }
 

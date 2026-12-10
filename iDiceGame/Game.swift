@@ -27,6 +27,7 @@ final class Player {
     var wins: Int
     var connected: Bool
     var isHost: Bool
+    var isBot = false          // 電腦玩家 (played by the host)
 
     init(id: String, name: String, isHost: Bool = false) {
         self.id = id; self.name = name
@@ -115,6 +116,70 @@ final class Game {
     }
 
     // MARK: host actions
+    // MARK: 電腦玩家
+    static let MAX_PLAYERS = 8
+
+    /// Host adds a computer player in the lobby.
+    @discardableResult
+    func addBot() -> Player? {
+        guard phase == .LOBBY, players.filter({ $0.connected }).count < Game.MAX_PLAYERS else { return nil }
+        var n = 1
+        while players.contains(where: { $0.name == "電腦 \(n)" }) { n += 1 }
+        let p = Player(id: "bot-" + UUID().uuidString, name: "電腦 \(n)")
+        p.isBot = true
+        p.version = GAME_VERSION
+        players.append(p)
+        return p
+    }
+
+    func removeBot(_ id: String) {
+        guard phase == .LOBBY else { return }
+        players.removeAll { $0.id == id && $0.isBot }
+    }
+
+    var hasBots: Bool { players.contains { $0.isBot && $0.connected } }
+
+    /// One computer move, if one is due. Bots only ever look at their own dice.
+    /// Returns true when the state changed (the host then broadcasts and schedules the next).
+    func botMove() -> Bool {
+        guard phase == .ROLLING else { return false }
+        let live = order
+        // 1. roll
+        if pendingCall == nil, let b = live.first(where: { $0.isBot && $0.needsRoll }) {
+            roll(b.id); return true
+        }
+        // 2. a bot's turn to call: maybe re-roll a weak hand, then call how many to take
+        if pendingCall == nil, allRolled, let cid = callerId, let b = player(cid), b.isBot {
+            let best = Game.bestGroup(b)
+            if !b.usedRegret && best == 1 && b.takenCount <= 2 && Bool.random() { regret(b.id); return true }
+            call(b.id, max(1, min(MAX_TAKE, remaining, best)))
+            return true
+        }
+        // 3. take out the best dice
+        if let k = pendingCall, let b = live.first(where: { $0.isBot && !$0.steppedThisCall }) {
+            take(b.id, Array(Game.botPicks(b).prefix(k)))
+            return true
+        }
+        return false
+    }
+
+    /// Size of the largest same-face group among the bot's un-taken dice (counting taken ones too).
+    private static func bestGroup(_ p: Player) -> Int {
+        var counts = Array(repeating: 0, count: 7)
+        for d in p.dice where (1...6).contains(d) { counts[d] += 1 }
+        return (0..<DICE).filter { !p.taken[$0] && (1...6).contains(p.dice[$0]) }.map { counts[p.dice[$0]] }.max() ?? 1
+    }
+
+    /// Un-taken dice, best first: faces that pair up with more dice, then higher faces.
+    private static func botPicks(_ p: Player) -> [Int] {
+        var counts = Array(repeating: 0, count: 7)
+        for d in p.dice where (1...6).contains(d) { counts[d] += 1 }
+        return (0..<DICE).filter { !p.taken[$0] }.sorted { a, b in
+            let ca = counts[p.dice[a]], cb = counts[p.dice[b]]
+            return ca != cb ? ca > cb : p.dice[a] > p.dice[b]
+        }
+    }
+
     func configureRounds(_ n: Int) { if phase == .LOBBY { rounds = min(20, max(1, n)) } }
 
     func start() {

@@ -169,12 +169,20 @@ struct LobbyView: View {
             Text("玩家(\(st.players.filter { $0.connected }.count))").bold()
             ForEach(st.players.filter { $0.connected }) { p in
                 HStack {
-                    Text(p.host ? "👑" : "🎲")
+                    Text(p.host ? "👑" : (p.bot ? "🤖" : "🎲"))
                     Text(p.name + (p.id == st.you ? "(你)" : "")).font(.body)
                     Spacer()
-                    Text(p.ver.isEmpty ? "舊版" : "v\(p.ver)").font(.caption)
-                        .foregroundColor(p.ver == st.hostVer ? .secondary : Color(red: 1, green: 0.54, blue: 0.5))
+                    if p.bot {
+                        if st.amHost { Button("移除") { vm.removeBot(p.id) }.font(.caption) }
+                    } else {
+                        Text(p.ver.isEmpty ? "舊版" : "v\(p.ver)").font(.caption)
+                            .foregroundColor(p.ver == st.hostVer ? .secondary : Color(red: 1, green: 0.54, blue: 0.5))
+                    }
                 }
+            }
+            if st.amHost && st.players.filter({ $0.connected }).count < Game.MAX_PLAYERS {
+                Button("＋ 加電腦玩家") { vm.addBot() }.buttonStyle(.bordered)
+                Text("一個人也能玩:加電腦玩家當對手。").font(.caption).foregroundColor(.secondary)
             }
             Spacer(minLength: 12)
             if st.amHost {
