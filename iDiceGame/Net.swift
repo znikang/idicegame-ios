@@ -78,6 +78,9 @@ final class GameServer {
         self.game.players[0].version = GAME_VERSION
     }
 
+    /// Called on the main queue with the listening port once the listener is up.
+    var onReady: ((Int) -> Void)?
+
     func start() {
         let params = NWParameters.tcp
         params.includePeerToPeer = true
@@ -87,6 +90,11 @@ final class GameServer {
             txtRecord: NWTXTRecord(["code": code, "host": hostName])
         )
         l.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
+        l.stateUpdateHandler = { [weak self, weak l] st in
+            if case .ready = st, let p = l?.port?.rawValue {
+                DispatchQueue.main.async { self?.onReady?(Int(p)) }
+            }
+        }
         listener = l
         l.start(queue: q)
         q.async { self.publish() }
@@ -175,8 +183,10 @@ final class GameClient {
         self.name = name; self.onState = onState; self.onClosed = onClosed
     }
 
-    func connect(to endpoint: NWEndpoint) {
-        let conn = NWConnection(to: endpoint, using: .tcp)
+    func connect(to endpoint: NWEndpoint, wifiOnly: Bool = false) {
+        let params = NWParameters.tcp
+        if wifiOnly { params.requiredInterfaceType = .wifi }   // the host's no-internet hotspot
+        let conn = NWConnection(to: endpoint, using: params)
         let joinName = name
         let l = Line(conn, onLine: { [weak self] s in
             if let st = parseState(s) { DispatchQueue.main.async { self?.onState(st) } }

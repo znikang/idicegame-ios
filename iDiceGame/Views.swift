@@ -3,16 +3,17 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var vm = GameController()
     @AppStorage("name") private var name = ""
+    @State private var scanning = false
 
     var body: some View {
         Group {
             if vm.role == .none {
                 HomeView(name: $name, onHost: { vm.host(name.isEmpty ? "房主" : name) }, onBrowse: { vm.browse() },
-                         onRules: { vm.showRules = true })
+                         onRules: { vm.showRules = true }, onScan: { scanning = true }, status: vm.status)
             } else if vm.role == .joining {
                 RoomListView(rooms: vm.rooms, status: vm.status,
                              onJoin: { vm.join($0, name: name.isEmpty ? "玩家" : name) },
-                             onBack: { vm.leave() })
+                             onBack: { vm.leave() }, onScan: { scanning = true })
             } else if let st = vm.state {
                 switch st.phase {
                 case .LOBBY: LobbyView(vm: vm, st: st)
@@ -29,6 +30,14 @@ struct ContentView: View {
         .background(CasinoBackground().ignoresSafeArea())
         .preferredColorScheme(.dark)
         .sheet(isPresented: $vm.showRules) { RulesView() }
+        .fullScreenCover(isPresented: $scanning) {
+            ScanSheet { code in
+                scanning = false
+                vm.joinFromText(code, name: name.isEmpty ? "玩家" : name)
+            }
+        }
+        // a room QR scanned with the iPhone Camera app opens idice://join?…
+        .onOpenURL { url in vm.joinFromText(url.absoluteString, name: name.isEmpty ? "玩家" : name) }
     }
 }
 
@@ -47,6 +56,8 @@ struct HomeView: View {
     var onHost: () -> Void
     var onBrowse: () -> Void
     var onRules: () -> Void
+    var onScan: () -> Void
+    var status: String
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
@@ -61,6 +72,13 @@ struct HomeView: View {
             Button(action: onBrowse) {
                 Text("找房間加入").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 8)
             }.buttonStyle(.bordered)
+            Button(action: onScan) {
+                Text("📷 掃描 QR 加入").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 8)
+            }.buttonStyle(.bordered)
+            if !status.isEmpty {
+                Text(status).font(.footnote).multilineTextAlignment(.center)
+                    .foregroundColor(Color(red: 1, green: 0.54, blue: 0.5))
+            }
             Button("📖 玩法說明", action: onRules).padding(.top, 4)
             Spacer()
             Text("版本 v\(GAME_VERSION)・iOS \(buildInfo)").font(.caption).foregroundColor(.secondary)
@@ -75,9 +93,10 @@ struct RoomListView: View {
     let status: String
     var onJoin: (Room) -> Void
     var onBack: () -> Void
+    var onScan: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button("← 返回", action: onBack)
+            HStack { Button("← 返回", action: onBack); Spacer(); Button("📷 掃描 QR", action: onScan) }
             Text("附近的房間").font(.title2).bold()
             Text(status).font(.footnote).foregroundColor(.secondary)
             if rooms.isEmpty { HStack { Spacer(); ProgressView().padding(.top, 40); Spacer() } }
@@ -127,8 +146,26 @@ struct LobbyView: View {
     @ObservedObject var vm: GameController
     let st: StateView
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 14) {
             HeaderView(st: st, onLeave: { vm.leave() }, onRules: { vm.showRules = true })
+            if st.amHost {
+                VStack(spacing: 8) {
+                    if let inv = vm.invite {
+                        QRImage(text: inv.url)
+                            .frame(width: 200, height: 200)
+                            .padding(10).background(Color.white).cornerRadius(12)
+                        Text("其他人用 App 或相機掃這個 QR code 就能加入").font(.footnote).foregroundColor(.secondary)
+                    } else {
+                        Text("取得網路位址中…").foregroundColor(.secondary)
+                    }
+                    Text("沒有 Wi-Fi?到「設定 → 個人熱點」打開熱點,讓大家先連上你的熱點,再按「更新 QR」。")
+                        .font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
+                    Button("更新 QR") { vm.refreshInvite() }.buttonStyle(.bordered)
+                }
+                .frame(maxWidth: .infinity)
+                .onAppear { vm.refreshInvite() }
+            }
             Text("玩家(\(st.players.filter { $0.connected }.count))").bold()
             ForEach(st.players.filter { $0.connected }) { p in
                 HStack {
@@ -139,7 +176,7 @@ struct LobbyView: View {
                         .foregroundColor(p.ver == st.hostVer ? .secondary : Color(red: 1, green: 0.54, blue: 0.5))
                 }
             }
-            Spacer()
+            Spacer(minLength: 12)
             if st.amHost {
                 Text("幾局分勝負").bold()
                 HStack {
@@ -158,6 +195,7 @@ struct LobbyView: View {
                 Text("等房主開始…").foregroundColor(.secondary)
             }
         }.padding(24)
+        }
     }
 }
 

@@ -22,6 +22,19 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>用來掃描房主手機上的 QR code 加入房間。</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.znikang.idice</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>idice</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用來在同一個 Wi-Fi 上找到並連線其他玩家,一起玩骰子。</string>
 	<key>NSBonjourServices</key>

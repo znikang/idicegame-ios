@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import SwiftUI
+import NetworkExtension
 
 enum Role { case none, hosting, joining, client }
 
@@ -12,6 +13,9 @@ final class GameController: ObservableObject {
     @Published var rooms: [Room] = []
     @Published var code = ""
     @Published var showRules = false   // 玩法說明
+    @Published var invite: Invite?     // host: what the lobby QR code encodes
+    private var hostName = ""
+    private var hostPort: Int?
 
     private var server: GameServer?
     private var client: GameClient?
@@ -23,9 +27,67 @@ final class GameController: ObservableObject {
         role = .hosting
         let s = GameServer(hostName: name) { [weak self] st in self?.state = st }
         server = s
+        hostName = name
+        s.onReady = { [weak self] port in self?.hostPort = port; self?.refreshInvite() }
         s.start()
         code = s.code
         status = "房號 \(s.code),等玩家加入…"
+    }
+
+    /// Rebuild the lobby QR from the current IP (call again after turning Personal Hotspot on).
+    func refreshInvite() {
+        guard role == .hosting, let s = server, let p = hostPort, let ip = localIPv4() else { invite = nil; return }
+        invite = Invite(host: ip, port: p, code: s.code, hostName: hostName)
+    }
+
+    /// A scanned QR / opened idice:// link. Returns false (and says why) if it isn't a room code.
+    @discardableResult
+    func joinFromText(_ text: String, name: String) -> Bool {
+        guard let inv = Invite.parse(text) else { status = "這不是 i骰子對戰 的房間 QR code"; return false }
+        joinInvite(inv, name: name)
+        return true
+    }
+
+    /// Join the host's phone hotspot first if the QR carries one, then connect to the room.
+    func joinInvite(_ inv: Invite, name: String) {
+        leave()
+        role = .client
+        guard let ssid = inv.ssid else { connect(inv, name: name, wifiOnly: false); return }
+        status = "連到 \(inv.hostName) 的手機熱點「\(ssid)」…"
+        let cfg = NEHotspotConfiguration(ssid: ssid, passphrase: inv.pass ?? "", isWEP: false)
+        cfg.joinOnce = false
+        NEHotspotConfigurationManager.shared.apply(cfg) { [weak self] err in
+            DispatchQueue.main.async {
+                guard let self, self.role == .client else { return }
+                if let e = err as NSError?, e.domain == NEHotspotConfigurationErrorDomain,
+                   e.code != NEHotspotConfigurationError.alreadyAssociated.rawValue {
+                    self.status = e.code == NEHotspotConfigurationError.userDenied.rawValue
+                        ? "已取消連線熱點" : "連不上熱點「\(ssid)」:\(e.localizedDescription)"
+                    self.role = .none
+                    return
+                }
+                // give iOS a moment to switch Wi-Fi before connecting
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    if self.role == .client { self.connect(inv, name: name, wifiOnly: true) }
+                }
+            }
+        }
+    }
+
+    private func connect(_ inv: Invite, name: String, wifiOnly: Bool) {
+        guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: inv.port)) else {
+            status = "QR code 內容有誤"; role = .none; return
+        }
+        status = "連線到 \(inv.hostName) 的房間…"
+        let c = GameClient(name: name, onState: { [weak self] st in
+            self?.state = st; self?.status = ""
+        }, onClosed: { [weak self] in
+            guard let self, self.role == .client else { return }
+            self.status = self.state == nil ? "連不上房間(確認和房主在同一個 Wi-Fi)" : "連線中斷"
+            self.role = .none; self.state = nil
+        })
+        client = c
+        c.connect(to: .hostPort(host: NWEndpoint.Host(inv.host), port: port), wifiOnly: wifiOnly)
     }
 
     // MARK: browse + join
@@ -88,6 +150,7 @@ final class GameController: ObservableObject {
         discovery?.stop(); discovery = nil
         rooms = []
         state = nil; code = ""; status = ""
+        invite = nil; hostPort = nil
         role = .none
     }
 }
