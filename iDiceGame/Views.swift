@@ -182,7 +182,7 @@ struct PlayView: View {
 
     @ViewBuilder private var myArea: some View {
         if let me {
-            HStack(spacing: 10) {
+            FeltTray(spacing: 8, vertical: 24) {
                 ForEach(0..<me.dice.count, id: \.self) { i in
                     DieView(value: me.dice[i], size: 52,
                             taken: me.taken[i],
@@ -246,7 +246,7 @@ private struct OpponentRow: View {
                 if !pending && p.needsRoll { Text("…尚未擲骰").font(.caption).foregroundColor(.secondary) }
                 if pending { Text(p.stepped ? "✅ 已拿出" : "…選擇中").font(.caption).foregroundColor(.secondary) }
             }
-            HStack(spacing: 6) {
+            FeltTray(rim: 4, spacing: 6, vertical: 12) {
                 ForEach(0..<p.dice.count, id: \.self) { i in
                     DieView(value: p.dice[i], size: 34, taken: p.taken[i], animateOnAppear: false, delay: Double(i) * 0.04)
                 }
@@ -289,7 +289,7 @@ private struct ResultRow: View {
                 Text((win ? "🏆 " : "") + p.name).bold()
                 Spacer(); Text(p.hand ?? "").foregroundColor(kAccent).bold()
             }
-            HStack(spacing: 6) {
+            FeltTray(rim: 4, spacing: 6, vertical: 12) {
                 ForEach(0..<p.dice.count, id: \.self) { i in DieView(value: p.dice[i], size: 38, animateOnAppear: false) }
             }
         }
