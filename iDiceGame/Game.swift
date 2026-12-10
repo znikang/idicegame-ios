@@ -136,6 +136,8 @@ final class Game {
             p.needsRoll = true
             p.inRound = p.connected
         }
+        // 每局換人先喊: round 1 starts with the first player, round 2 with the next, …
+        callerIndex = max(0, round - 1) % max(1, order.count)
     }
 
     /// A player rolls their own un-taken dice (button or shake). Nothing is rolled automatically.

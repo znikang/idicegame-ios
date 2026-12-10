@@ -1,7 +1,7 @@
 import Foundation
 
 /// Game/protocol version — bump on every rule or protocol change; must match on Android.
-let GAME_VERSION = "1.6"
+let GAME_VERSION = "1.7"
 
 // Newline-delimited JSON over TCP, byte-for-byte compatible with the Android client/host.
 // Dice are public the whole game, so every player's dice + taken flags are always sent.
