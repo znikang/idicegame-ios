@@ -8,6 +8,7 @@ import Foundation
 // re-rolled; the next player calls. When all 5 are taken, the best 5-die poker hand wins the 局.
 
 let DICE = 5
+let MAX_TAKE = 3   // 每次喊拿出最多 3 顆
 
 enum Phase: String { case LOBBY, ROLLING, REVEAL, OVER }
 
@@ -157,7 +158,7 @@ final class Game {
     /// The current caller declares how many dice everyone takes out this step.
     func call(_ id: String, _ k: Int) {
         guard phase == .ROLLING, pendingCall == nil, id == callerId, allRolled,
-              k >= 1, k <= remaining else { return }
+              k >= 1, k <= min(MAX_TAKE, remaining) else { return }
         pendingCall = k
         for p in players { p.steppedThisCall = false; p.stepPicks = [] }
     }

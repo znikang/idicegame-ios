@@ -240,9 +240,9 @@ struct PlayView: View {
                         Label("骰得不好?搖手機或點這裡重擲一次(整局限一次)", systemImage: "arrow.clockwise")
                     }.buttonStyle(.bordered)
                 }
-                Text("喊要大家拿出幾顆:").font(.subheadline).foregroundColor(.secondary)
+                Text("喊要大家拿出幾顆(每次最多 \(MAX_TAKE) 顆):").font(.subheadline).foregroundColor(.secondary)
                 HStack {
-                    ForEach(1...max(1, st.remaining), id: \.self) { k in
+                    ForEach(1...max(1, min(MAX_TAKE, st.remaining)), id: \.self) { k in
                         Button("\(k) 顆") { vm.call(k) }.buttonStyle(GoldButtonStyle())
                     }
                 }
