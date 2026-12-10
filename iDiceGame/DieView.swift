@@ -191,23 +191,13 @@ struct DieView: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: !running)) { tl in
-            let pose = pose(at: tl.date)
-            let st = style
-            let s = Double(size)
-            Canvas { ctx, sz in
-                let half = s * 0.27
-                let cx = Double(sz.width) / 2, baseCy = Double(sz.height) / 2
-                let ground = baseCy + half * 1.25
-                let sw = half * 2.4 * (1 - 0.35 * pose.lift), sh = half * 0.5
-                ctx.fill(Path(ellipseIn: CGRect(x: cx - sw / 2, y: ground - sh / 2, width: sw, height: sh)),
-                         with: .color(.black.opacity(0.28 * (1 - 0.6 * pose.lift) * st.alpha)))
-                drawDie3D(ctx, q: pose.q, cx: cx, cy: baseCy - pose.lift * s * 0.55, half: half,
-                          squash: pose.squash, st: st)
+        Group {
+            if running {
+                // a fresh, always-ticking timeline while the die is in the air
+                TimelineView(.animation) { tl in scene(pose(at: tl.date)) }
+            } else {
+                scene((restQuat(value), 0, 1))   // at rest: always show the real value
             }
-            // a larger canvas than the layout box so a jumping / spinning die is never clipped
-            .frame(width: size * 1.8, height: size * 2.6)
-            .allowsHitTesting(false)
         }
         .frame(width: size, height: size)
         .contentShape(Rectangle())
@@ -221,6 +211,24 @@ struct DieView: View {
                 rollID += 1; running = false; start = nil; keys = [restQuat(value)]
             } else { tumble() }
         }
+    }
+
+    private func scene(_ pose: (q: Quat, lift: Double, squash: Double)) -> some View {
+        let st = style
+        let s = Double(size)
+        return Canvas { ctx, sz in
+            let half = s * 0.27
+            let cx = Double(sz.width) / 2, baseCy = Double(sz.height) / 2
+            let ground = baseCy + half * 1.25
+            let sw = half * 2.4 * (1 - 0.35 * pose.lift), sh = half * 0.5
+            ctx.fill(Path(ellipseIn: CGRect(x: cx - sw / 2, y: ground - sh / 2, width: sw, height: sh)),
+                     with: .color(.black.opacity(0.28 * (1 - 0.6 * pose.lift) * st.alpha)))
+            drawDie3D(ctx, q: pose.q, cx: cx, cy: baseCy - pose.lift * s * 0.55, half: half,
+                      squash: pose.squash, st: st)
+        }
+        // a larger canvas than the layout box so a jumping / spinning die is never clipped
+        .frame(width: size * 1.8, height: size * 2.6)
+        .allowsHitTesting(false)
     }
 
     private func pose(at now: Date) -> (q: Quat, lift: Double, squash: Double) {
