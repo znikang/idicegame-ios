@@ -38,7 +38,7 @@ struct ConfettiView: View {
                                 y = -20 + p.vy * lt + 60 * lt * lt
                             } else {
                                 x = sz.width / 2 + p.x * 40 + p.vx * lt
-                                y = sz.height * 0.22 + p.vy * lt + 0.5 * 1100 * lt * lt
+                                y = sz.height * 0.38 + p.vy * lt + 0.5 * 650 * lt * lt   // pops up, then drifts down through the screen
                             }
                             guard y < sz.height + 30 else { continue }
                             let fade = min(1, (duration - lt) / 0.8)
@@ -59,7 +59,7 @@ struct ConfettiView: View {
             start = Date()
             pieces = (0..<count).map { _ in
                 Piece(x: rain ? Double.random(in: 0...1) : Double.random(in: -1...1),
-                      vx: Double.random(in: -420...420), vy: rain ? Double.random(in: 120...260) : Double.random(in: -900 ... -350),
+                      vx: Double.random(in: -260...260), vy: rain ? Double.random(in: 120...260) : Double.random(in: -620 ... -240),
                       rot: Double.random(in: 0...360), vr: Double.random(in: -540...540),
                       w: Double.random(in: 7...12), h: Double.random(in: 10...16),
                       delay: rain ? Double.random(in: 0...(duration * 0.5)) : Double.random(in: 0...0.15),
