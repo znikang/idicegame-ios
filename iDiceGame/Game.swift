@@ -12,7 +12,7 @@ let MAX_TAKE = 3   // 每次喊拿出最多 3 顆
 
 enum Phase: String { case LOBBY, ROLLING, PLAYING, REVEAL, OVER }   // ROLLING = 骰子, PLAYING = 大老二
 
-enum Mode: String { case dice, bigtwo }
+enum Mode: String { case dice, bigtwo, oldmaid }
 
 let BIGTWO_MAX = 4
 
@@ -37,6 +37,10 @@ final class Player {
     var score = 0
     var passed = false         // passed since the last play in this trick
     var delta = 0              // score change in the last 局
+    // 抽鬼牌
+    var place = -1             // finishing order this 局 (0 = first out), -1 = still holding cards
+    var emote = ""             // quick reaction (😏 😱 …)
+    var emoteSeq = 0
 
     init(id: String, name: String, isHost: Bool = false) {
         self.id = id; self.name = name
@@ -102,6 +106,16 @@ final class Game {
     var passes = 0
     var mustInclude: Int?        // the opening play must contain this card (♣3, or the lowest dealt)
 
+    // 抽鬼牌 state (valid during PLAYING): turnId draws from drawTarget
+    var aim: Int?                // the card index the drawer is pointing at (shown live to everyone)
+    var drawSeq = 0
+    var drawBy: String?
+    var drawFrom: String?
+    var drawCard: Int?           // only sent to the two players involved
+    var drawPair: [Int] = []
+    var loserId: String?
+    private var outCount = 0
+
     var remaining = DICE        // dice still to be taken out this 局
     var callerIndex = 0         // index into the connected-players order
     var pendingCall: Int?       // K declared this step (nil = caller still to call)
@@ -127,6 +141,7 @@ final class Game {
 
     func setConnected(_ id: String, _ on: Bool) {
         player(id)?.connected = on
+        if phase == .PLAYING && !on && mode == .oldmaid { oldMaidLeave(id); return }
         if phase == .ROLLING {
             if pendingCall == nil { normalizeCaller() } else { checkStepDone() }
         }
@@ -166,7 +181,7 @@ final class Game {
     var botsActive: Bool { hasBots && (phase == .ROLLING || phase == .PLAYING) }
 
     func botMove() -> Bool {
-        if phase == .PLAYING { return botBigTwo() }
+        if phase == .PLAYING { return mode == .oldmaid ? botOldMaid() : botBigTwo() }
         guard phase == .ROLLING else { return false }
         let live = order
         // 1. roll
@@ -223,6 +238,7 @@ final class Game {
 
     private func beginRound() {
         if mode == .bigtwo { beginBigTwo(); return }
+        if mode == .oldmaid { beginOldMaid(); return }
         phase = .ROLLING
         winnerId = nil; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = nil
@@ -312,7 +328,7 @@ final class Game {
         if round >= rounds {
             phase = .OVER
             let live = order
-            let pts: (Player) -> Int = { self.mode == .bigtwo ? $0.score : $0.wins }
+            let pts: (Player) -> Int = { self.mode != .dice ? $0.score : $0.wins }
             let maxW = live.map(pts).max() ?? 0
             let tops = live.filter { pts($0) == maxW }
             championId = tops.count == 1 ? tops[0].id : nil
@@ -327,7 +343,9 @@ final class Game {
         round = 0; winnerId = nil; championId = nil; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = nil
         turnId = nil; lastPlay = nil; lastBy = nil; passes = 0; mustInclude = nil
+        aim = nil; drawBy = nil; drawFrom = nil; drawCard = nil; drawPair = []; loserId = nil
         for p in players {
+            p.place = -1
             p.score = 0; p.delta = 0; p.hand = []; p.passed = false
             p.wins = 0; p.taken = Array(repeating: false, count: DICE)
             p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false; p.inRound = false
@@ -423,5 +441,138 @@ final class Game {
         let othersMin = order.filter { $0.id != b.id }.map { $0.hand.count }.min() ?? 13
         if pick.cards.contains(where: { Cards.rank($0) == 12 }) && othersMin > 5 && Int.random(in: 0..<3) == 0 { return pass(b.id) }
         return play(b.id, pick.cards)
+    }
+
+    // MARK: - 抽鬼牌
+
+    /// Quick reaction, any time.
+    func emote(_ id: String, _ e: String) {
+        guard let p = player(id), !e.isEmpty, e.count <= 8 else { return }
+        p.emote = e; p.emoteSeq += 1
+    }
+
+    private var holders: [Player] { order.filter { !$0.hand.isEmpty } }
+
+    /// The next seated player after `id` who still holds cards (not `id` itself).
+    private func nextHolder(_ id: String) -> Player? {
+        let all = players.filter { ($0.connected && $0.inRound) || $0.id == id }
+        guard let i = all.firstIndex(where: { $0.id == id }) else { return holders.first { $0.id != id } }
+        if all.count < 2 { return nil }
+        for k in 1..<all.count {
+            let p = all[(i + k) % all.count]
+            if p.connected && p.inRound && !p.hand.isEmpty { return p }
+        }
+        return nil
+    }
+
+    /// Who the current drawer draws from.
+    var drawTarget: String? {
+        guard phase == .PLAYING, mode == .oldmaid, let t = turnId else { return nil }
+        return nextHolder(t)?.id
+    }
+
+    /// Throw away every pair (same rank) from a hand.
+    private func discardPairs(_ p: Player) {
+        var out: [Int] = []
+        for (_, cs) in Dictionary(grouping: p.hand.filter { $0 != Cards.JOKER }, by: { Cards.rank($0) }) {
+            out += cs.prefix(cs.count / 2 * 2)
+        }
+        p.hand.removeAll { out.contains($0) }
+    }
+
+    private func markOut(_ p: Player) { if p.place < 0 && p.hand.isEmpty { p.place = outCount; outCount += 1 } }
+
+    private func beginOldMaid() {
+        phase = .PLAYING
+        winnerId = nil; tie = false; loserId = nil
+        aim = nil; drawBy = nil; drawFrom = nil; drawCard = nil; drawPair = []; outCount = 0
+        for p in players { p.inRound = p.connected; p.hand = []; p.place = -1; p.delta = 0 }
+        let live = order
+        guard !live.isEmpty else { return }
+        let first = max(0, round - 1) % live.count
+        let deck = (Array(0..<52) + [Cards.JOKER]).shuffled()
+        for (i, c) in deck.enumerated() { live[(first + i) % live.count].hand.append(c) }
+        for k in 0..<live.count { let p = live[(first + k) % live.count]; discardPairs(p); p.hand.shuffle(); markOut(p) }
+        turnId = (0..<live.count).map { live[(first + $0) % live.count] }.first { !$0.hand.isEmpty }?.id
+        _ = checkOldMaidEnd()
+    }
+
+    /// The drawer points at a card (not drawn yet) — everyone sees it live.
+    func aimAt(_ id: String, _ idx: Int) {
+        guard phase == .PLAYING, mode == .oldmaid, id == turnId, let t = drawTarget.flatMap { player($0) } else { return }
+        aim = t.hand.indices.contains(idx) ? idx : nil
+    }
+
+    /// The player being drawn from mixes up their cards.
+    func shuffleHand(_ id: String) {
+        guard phase == .PLAYING, mode == .oldmaid, let p = player(id) else { return }
+        p.hand.shuffle()
+        if id == drawTarget { aim = nil }
+    }
+
+    /// Draw the card at `idx` from the player after you.
+    @discardableResult
+    func draw(_ id: String, _ idx: Int) -> Bool {
+        guard phase == .PLAYING, mode == .oldmaid, id == turnId, let p = player(id),
+              let t = drawTarget.flatMap { player($0) }, t.hand.indices.contains(idx) else { return false }
+        let card = t.hand.remove(at: idx)
+        p.hand.append(card)
+        if card != Cards.JOKER, let mate = p.hand.first(where: { $0 != card && $0 != Cards.JOKER && Cards.rank($0) == Cards.rank(card) }) {
+            p.hand.removeAll { $0 == mate || $0 == card }
+            drawPair = [mate, card]
+        } else { drawPair = [] }
+        drawBy = id; drawFrom = t.id; drawCard = card; drawSeq += 1; aim = nil
+        t.hand.shuffle()
+        markOut(t); markOut(p)
+        if checkOldMaidEnd() { return true }
+        turnId = nextHolder(id)?.id
+        return true
+    }
+
+    /// One left holding cards (the joker) → round over.
+    private func checkOldMaidEnd() -> Bool {
+        let h = holders
+        if h.count > 1 { return false }
+        endOldMaid(h.first)
+        return true
+    }
+
+    private func endOldMaid(_ loser: Player?) {
+        phase = .REVEAL
+        turnId = nil; aim = nil; tie = false
+        loserId = loser?.id
+        let live = order
+        let n = live.count
+        // 先出完的人分數高:第 1 個出完 n-1 分 … 拿著鬼牌的人 0 分
+        for p in live {
+            p.delta = (p.id == loserId || p.place < 0) ? 0 : max(0, n - 1 - p.place)
+            p.score += p.delta
+        }
+        let w = live.filter { $0.place >= 0 }.min { $0.place < $1.place }
+        winnerId = w?.id
+        w?.wins += 1
+    }
+
+    /// Someone left mid-round: hand their cards to the next holder so every pair can still be made.
+    private func oldMaidLeave(_ id: String) {
+        guard let p = player(id) else { return }
+        let heir = nextHolder(id)
+        if !p.hand.isEmpty, let heir {
+            heir.hand += p.hand; p.hand = []
+            discardPairs(heir); heir.hand.shuffle(); markOut(heir)
+        }
+        if checkOldMaidEnd() { return }
+        if turnId == id || (turnId.flatMap { player($0) }?.hand.isEmpty ?? true) {
+            turnId = (heir.flatMap { $0.hand.isEmpty ? nil : $0 } ?? holders.first)?.id
+        }
+        aim = nil
+    }
+
+    /// 電腦玩家 for 抽鬼牌: point at a card or two, then draw at random.
+    private func botOldMaid() -> Bool {
+        guard let b = turnId.flatMap { player($0) }, b.isBot, let t = drawTarget.flatMap { player($0) }, !t.hand.isEmpty else { return false }
+        if aim == nil && Int.random(in: 0..<3) != 0 { aim = Int.random(in: 0..<t.hand.count); return true }
+        let i = (aim != nil && Int.random(in: 0..<3) != 0) ? aim! : Int.random(in: 0..<t.hand.count)
+        return draw(b.id, i)
     }
 }

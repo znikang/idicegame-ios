@@ -13,7 +13,8 @@ enum Cards {
 
     static func rank(_ c: Int) -> Int { c / 4 }
     static func suit(_ c: Int) -> Int { c % 4 }
-    static func name(_ c: Int) -> String { SUITS[suit(c)] + RANKS[rank(c)] }
+    static let JOKER = 52        // 抽鬼牌 only
+    static func name(_ c: Int) -> String { c == JOKER ? "鬼牌" : SUITS[suit(c)] + RANKS[rank(c)] }
     static func isRed(_ c: Int) -> Bool { suit(c) == 1 || suit(c) == 2 }
 
     /// Natural position n (A may be 1 or 14, 2 is 2) -> rank index.

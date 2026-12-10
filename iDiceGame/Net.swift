@@ -147,6 +147,10 @@ final class GameServer {
                 let cards = (o["cards"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? []
                 self.game.play(from, cards)
             case "pass": self.game.pass(from)
+            case "draw": self.game.draw(from, (o["i"] as? NSNumber)?.intValue ?? -1)
+            case "aim": self.game.aimAt(from, (o["i"] as? NSNumber)?.intValue ?? -1)
+            case "shuffle": self.game.shuffleHand(from)
+            case "emote": self.game.emote(from, o["e"] as? String ?? "")
             case "addBot": if from == self.hostId { self.game.addBot() }
             case "removeBot": if from == self.hostId, let id = o["id"] as? String { self.game.removeBot(id) }
             default: break

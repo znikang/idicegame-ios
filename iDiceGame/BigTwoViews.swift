@@ -11,6 +11,25 @@ struct CardFaceView: View {
     var selected = false
 
     var body: some View {
+        if card == Cards.JOKER { joker } else { face }
+    }
+
+    private var joker: some View {
+        let shape = RoundedRectangle(cornerRadius: width * 0.14, style: .continuous)
+        let purple = Color(red: 0.48, green: 0.25, blue: 0.77)
+        return ZStack {
+            shape.fill(Color(red: 0.95, green: 0.91, blue: 1))
+                .shadow(color: .black.opacity(selected ? 0.4 : 0.2), radius: selected ? 5 : 1.5, y: 1)
+            shape.strokeBorder(selected ? kGold : purple, lineWidth: selected ? 2.5 : 1)
+            VStack(spacing: 0) {
+                Text("🃏").font(.system(size: width * 0.48))
+                Text("鬼").font(.system(size: width * 0.28, weight: .black)).foregroundColor(purple)
+            }
+        }
+        .frame(width: width, height: width * 1.42)
+    }
+
+    @ViewBuilder private var face: some View {
         let color = Cards.isRed(card) ? redSuit : blackSuit
         let shape = RoundedRectangle(cornerRadius: width * 0.14, style: .continuous)
         ZStack(alignment: .topLeading) {
@@ -68,14 +87,21 @@ struct ModePickerView: View {
     var body: some View {
         if st.amHost {
             Text("玩什麼").bold()
-            HStack {
-                Button("🎲 骰子") { vm.setMode(.dice) }.buttonStyle(.bordered).tint(st.mode == .dice ? kGold : .gray)
-                Button("🃏 大老二(2–4 人)") { vm.setMode(.bigtwo) }.buttonStyle(.bordered).tint(st.mode == .bigtwo ? kGold : .gray)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    Button("🎲 骰子") { vm.setMode(.dice) }.buttonStyle(.bordered).tint(st.mode == .dice ? kGold : .gray)
+                    Button("🃏 大老二 2–4 人") { vm.setMode(.bigtwo) }.buttonStyle(.bordered).tint(st.mode == .bigtwo ? kGold : .gray)
+                    Button("👻 抽鬼牌") { vm.setMode(.oldmaid) }.buttonStyle(.bordered).tint(st.mode == .oldmaid ? kGold : .gray)
+                }
             }
         } else {
-            Text("遊戲:" + (st.mode == .bigtwo ? "🃏 大老二" : "🎲 骰子")).bold()
+            Text("遊戲:" + modeLabel(st.mode)).bold()
         }
     }
+}
+
+func modeLabel(_ m: Mode) -> String {
+    switch m { case .dice: return "🎲 骰子"; case .bigtwo: return "🃏 大老二"; case .oldmaid: return "👻 抽鬼牌" }
 }
 
 /// Lobby helper: why the host can't start yet (nil = OK).

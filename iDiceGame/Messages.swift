@@ -1,7 +1,7 @@
 import Foundation
 
 /// Game/protocol version — bump on every rule or protocol change; must match on Android.
-let GAME_VERSION = "2.0"
+let GAME_VERSION = "2.1"
 
 // Newline-delimited JSON over TCP, byte-for-byte compatible with the Android client/host.
 // Dice are public the whole game, so every player's dice + taken flags are always sent.
@@ -19,6 +19,15 @@ extension Game {
         if let caller = callerId { o["callerId"] = caller }
         if let pc = pendingCall { o["pendingCall"] = pc }
         if let t = turnId { o["turnId"] = t }
+        if let t = drawTarget { o["target"] = t }
+        if let a = aim { o["aim"] = a }
+        if let l = loserId { o["loserId"] = l }
+        if drawSeq > 0 {
+            var d: [String: Any] = ["seq": drawSeq, "by": drawBy ?? "", "from": drawFrom ?? "", "pair": drawPair]
+            // only the two players involved know which card moved
+            if you == drawBy || you == drawFrom, let c = drawCard { d["card"] = c }
+            o["draw"] = d
+        }
         if let m = mustInclude { o["must"] = m }
         if let lp = lastPlay { o["last"] = ["by": lastBy ?? "", "cards": lp.cards, "kind": lp.kind.label] as [String: Any] }
         var arr: [[String: Any]] = []
@@ -35,6 +44,7 @@ extension Game {
                 "dice": shownDice, "taken": shownTaken, "rolls": p.rolls, "ver": p.version,
                 // 大老二: everyone sees how many cards each player holds; only you see your own cards
                 "count": p.hand.count, "score": p.score, "passed": p.passed, "delta": p.delta,
+                "place": p.place, "emote": p.emote, "emoteSeq": p.emoteSeq,
                 "stepped": p.steppedThisCall, "usedRegret": p.usedRegret, "needsRoll": p.needsRoll, "inRound": p.inRound,
             ]
             if p.id == you || phase == .REVEAL || phase == .OVER { j["cards"] = p.hand }
@@ -73,6 +83,9 @@ struct PlayerView: Identifiable {
     var score = 0
     var passed = false
     var delta = 0
+    var place = -1
+    var emote = ""
+    var emoteSeq = 0
     var takenCount: Int { taken.filter { $0 }.count }
 }
 
@@ -99,6 +112,16 @@ struct StateView {
     var lastBy: String? = nil
     var lastCards: [Int] = []
     var lastKind: String? = nil
+    // 抽鬼牌
+    var target: String? = nil
+    var aim: Int? = nil
+    var loserId: String? = nil
+    var drawSeq = 0
+    var drawBy: String? = nil
+    var drawFrom: String? = nil
+    var drawCard: Int? = nil
+    var drawPair: [Int] = []
+    var amTarget: Bool { you == target }
     var amTurn: Bool { you == turnId }
     func nameOf(_ id: String?) -> String { players.first { $0.id == id }?.name ?? "" }
 
@@ -131,7 +154,8 @@ func parseState(_ line: String) -> StateView? {
             dice: dice, taken: taken, stepped: bool(j, "stepped"), usedRegret: bool(j, "usedRegret"), needsRoll: bool(j, "needsRoll"), inRound: bool(j, "inRound", true), rolls: int(j, "rolls"), ver: j["ver"] as? String ?? "",
             hand: (handStr?.isEmpty ?? true) ? nil : handStr, rank: int(j, "rank", -1),
             count: int(j, "count"), cards: (j["cards"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue },
-            score: int(j, "score"), passed: bool(j, "passed"), delta: int(j, "delta")
+            score: int(j, "score"), passed: bool(j, "passed"), delta: int(j, "delta"),
+            place: int(j, "place", -1), emote: j["emote"] as? String ?? "", emoteSeq: int(j, "emoteSeq")
         ))
     }
     let winner = str("winnerId"); let champ = str("championId"); let caller = str("callerId")
@@ -148,7 +172,15 @@ func parseState(_ line: String) -> StateView? {
         must: o["must"] == nil ? nil : int(o, "must"),
         lastBy: ((o["last"] as? [String: Any])?["by"] as? String).flatMap { $0.isEmpty ? nil : $0 },
         lastCards: ((o["last"] as? [String: Any])?["cards"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? [],
-        lastKind: (o["last"] as? [String: Any])?["kind"] as? String
+        lastKind: (o["last"] as? [String: Any])?["kind"] as? String,
+        target: str("target").isEmpty ? nil : str("target"),
+        aim: o["aim"] == nil ? nil : int(o, "aim"),
+        loserId: str("loserId").isEmpty ? nil : str("loserId"),
+        drawSeq: (o["draw"] as? [String: Any]).map { int($0, "seq") } ?? 0,
+        drawBy: ((o["draw"] as? [String: Any])?["by"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+        drawFrom: ((o["draw"] as? [String: Any])?["from"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+        drawCard: ((o["draw"] as? [String: Any])?["card"] as? NSNumber)?.intValue,
+        drawPair: ((o["draw"] as? [String: Any])?["pair"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? []
     )
 }
 
@@ -167,6 +199,10 @@ enum GameIntent {
     static func mode(_ m: Mode) -> String { j(["t": "mode", "m": m.rawValue]) }
     static func play(_ cards: [Int]) -> String { j(["t": "play", "cards": cards]) }
     static func pass() -> String { j(["t": "pass"]) }
+    static func draw(_ i: Int) -> String { j(["t": "draw", "i": i]) }
+    static func aim(_ i: Int) -> String { j(["t": "aim", "i": i]) }
+    static func shuffle() -> String { j(["t": "shuffle"]) }
+    static func emote(_ e: String) -> String { j(["t": "emote", "e": e]) }
     static func removeBot(_ id: String) -> String { j(["t": "removeBot", "id": id]) }
     static func roll() -> String { j(["t": "roll"]) }
     static func call(_ k: Int) -> String { j(["t": "call", "k": k]) }

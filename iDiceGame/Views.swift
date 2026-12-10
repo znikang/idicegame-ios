@@ -18,9 +18,12 @@ struct ContentView: View {
                 switch st.phase {
                 case .LOBBY: LobbyView(vm: vm, st: st)
                 case .ROLLING: PlayView(vm: vm, st: st)
-                case .PLAYING: PlayBigTwoView(vm: vm, st: st)
+                case .PLAYING:
+                    if st.mode == .oldmaid { PlayOldMaidView(vm: vm, st: st) } else { PlayBigTwoView(vm: vm, st: st) }
                 case .REVEAL:
-                    if st.mode == .bigtwo { RevealBigTwoView(vm: vm, st: st) } else { RevealView(vm: vm, st: st) }
+                    if st.mode == .bigtwo { RevealBigTwoView(vm: vm, st: st) }
+                    else if st.mode == .oldmaid { RevealOldMaidView(vm: vm, st: st) }
+                    else { RevealView(vm: vm, st: st) }
                 case .OVER: OverView(vm: vm, st: st)
                 }
             } else {
@@ -485,10 +488,10 @@ struct OverView: View {
                     if champ != nil {
                         Text("總冠軍").font(.headline).foregroundColor(.secondary).opacity(shown ? 1 : 0)
                     }
-                    ForEach(Array(st.players.filter { $0.connected }.sorted { st.mode == .bigtwo ? $0.score > $1.score : $0.wins > $1.wins }.enumerated()), id: \.element.id) { i, p in
+                    ForEach(Array(st.players.filter { $0.connected }.sorted { st.mode != .dice ? $0.score > $1.score : $0.wins > $1.wins }.enumerated()), id: \.element.id) { i, p in
                         HStack {
                             Text((p.id == st.championId ? "👑 " : "") + p.name).bold(p.id == st.championId)
-                            Spacer(); Text(st.mode == .bigtwo ? "\(p.score) 分" : "\(p.wins) 勝").bold()
+                            Spacer(); Text(st.mode != .dice ? "\(p.score) 分" : "\(p.wins) 勝").bold()
                         }
                         .padding(12)
                         .casinoPanel(highlight: p.id == st.championId)
