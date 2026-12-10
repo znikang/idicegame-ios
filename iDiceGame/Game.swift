@@ -20,6 +20,7 @@ final class Player {
     var usedRegret: Bool       // used the once-per-局 re-roll
     var needsRoll = false      // must roll (button / shake) before play continues
     var inRound = false        // playing this 局 (false = joined mid-game, watching)
+    var version = ""           // the player's GAME_VERSION (shown in the lobby)
     var rolls = 0              // bumps on every roll/re-roll (others animate a hidden roll)
     var stepPicks: [Int] = []  // taken this step, hidden from others until the step ends
     var wins: Int

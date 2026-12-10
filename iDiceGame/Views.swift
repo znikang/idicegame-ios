@@ -32,6 +32,14 @@ struct ContentView: View {
 
 // MARK: Home
 
+/// e.g. "build 57 (a1b2c3d)" — written into Info.plist by the build-info script phase.
+let buildInfo: String = {
+    let info = Bundle.main.infoDictionary ?? [:]
+    let n = info["CFBundleVersion"] as? String ?? "?"
+    let h = info["GitCommit"] as? String ?? ""
+    return h.isEmpty ? "build \(n)" : "build \(n) (\(h))"
+}()
+
 struct HomeView: View {
     @Binding var name: String
     var onHost: () -> Void
@@ -51,6 +59,7 @@ struct HomeView: View {
                 Text("找房間加入").font(.title3).frame(maxWidth: .infinity).padding(.vertical, 8)
             }.buttonStyle(.bordered)
             Spacer()
+            Text("版本 v\(GAME_VERSION)・iOS \(buildInfo)").font(.caption).foregroundColor(.secondary)
         }.padding(24)
     }
 }
@@ -100,6 +109,10 @@ private struct HeaderView: View {
             }
             Spacer(); Button("離開", action: onLeave)
         }
+        if !st.hostVer.isEmpty && st.hostVer != GAME_VERSION {
+            Text("⚠ 版本不同:房主 v\(st.hostVer),你 v\(GAME_VERSION)。請大家都更新到最新版,否則可能不同步。")
+                .font(.footnote).foregroundColor(Color(red: 1, green: 0.54, blue: 0.5))
+        }
     }
 }
 
@@ -116,6 +129,9 @@ struct LobbyView: View {
                 HStack {
                     Text(p.host ? "👑" : "🎲")
                     Text(p.name + (p.id == st.you ? "(你)" : "")).font(.body)
+                    Spacer()
+                    Text(p.ver.isEmpty ? "舊版" : "v\(p.ver)").font(.caption)
+                        .foregroundColor(p.ver == st.hostVer ? .secondary : Color(red: 1, green: 0.54, blue: 0.5))
                 }
             }
             Spacer()

@@ -75,6 +75,7 @@ final class GameServer {
         self.hostName = hostName
         self.onState = onState
         self.game = Game(code: code, hostId: hostId, hostName: hostName)
+        self.game.players[0].version = GAME_VERSION
     }
 
     func start() {
@@ -103,7 +104,7 @@ final class GameServer {
                 id = newId
                 self.clients[newId] = lineRef
                 let name = (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "玩家"
-                self.game.join(newId, name)
+                self.game.join(newId, name).version = o["ver"] as? String ?? ""
                 self.publish()
             } else if let pid = id {
                 self.apply(from: pid, o)

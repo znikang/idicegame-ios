@@ -1,5 +1,8 @@
 import Foundation
 
+/// Game/protocol version — bump on every rule or protocol change; must match on Android.
+let GAME_VERSION = "1.5"
+
 // Newline-delimited JSON over TCP, byte-for-byte compatible with the Android client/host.
 // Dice are public the whole game, so every player's dice + taken flags are always sent.
 
@@ -9,7 +12,7 @@ extension Game {
             "t": "state", "code": code, "phase": phase.rawValue,
             "rounds": rounds, "round": round, "dice": DICE,
             "you": you, "hostId": hostId, "tie": tie,
-            "remaining": remaining,
+            "remaining": remaining, "ver": GAME_VERSION,
         ]
         if let w = winnerId { o["winnerId"] = w }
         if let c = championId { o["championId"] = c }
@@ -26,7 +29,7 @@ extension Game {
             var j: [String: Any] = [
                 "id": p.id, "name": p.name, "wins": p.wins,
                 "connected": p.connected, "host": p.isHost,
-                "dice": shownDice, "taken": shownTaken, "rolls": p.rolls,
+                "dice": shownDice, "taken": shownTaken, "rolls": p.rolls, "ver": p.version,
                 "stepped": p.steppedThisCall, "usedRegret": p.usedRegret, "needsRoll": p.needsRoll, "inRound": p.inRound,
             ]
             if phase == .REVEAL || phase == .OVER {
@@ -54,6 +57,7 @@ struct PlayerView: Identifiable {
     let needsRoll: Bool
     let inRound: Bool
     let rolls: Int
+    let ver: String
     let hand: String?
     let rank: Int
     var takenCount: Int { taken.filter { $0 }.count }
@@ -74,6 +78,7 @@ struct StateView {
     let remaining: Int
     let tie: Bool
     let players: [PlayerView]
+    let hostVer: String
 
     var me: PlayerView? { players.first { $0.id == you } }
     var amHost: Bool { you == hostId }
@@ -101,7 +106,7 @@ func parseState(_ line: String) -> StateView? {
         players.append(PlayerView(
             id: j["id"] as? String ?? "", name: j["name"] as? String ?? "",
             wins: int(j, "wins"), connected: bool(j, "connected", true), host: bool(j, "host"),
-            dice: dice, taken: taken, stepped: bool(j, "stepped"), usedRegret: bool(j, "usedRegret"), needsRoll: bool(j, "needsRoll"), inRound: bool(j, "inRound", true), rolls: int(j, "rolls"),
+            dice: dice, taken: taken, stepped: bool(j, "stepped"), usedRegret: bool(j, "usedRegret"), needsRoll: bool(j, "needsRoll"), inRound: bool(j, "inRound", true), rolls: int(j, "rolls"), ver: j["ver"] as? String ?? "",
             hand: (handStr?.isEmpty ?? true) ? nil : handStr, rank: int(j, "rank", -1)
         ))
     }
@@ -113,7 +118,7 @@ func parseState(_ line: String) -> StateView? {
         winnerId: winner.isEmpty ? nil : winner, championId: champ.isEmpty ? nil : champ,
         callerId: caller.isEmpty ? nil : caller,
         pendingCall: o["pendingCall"] == nil ? nil : int(o, "pendingCall"),
-        remaining: int(o, "remaining", DICE), tie: bool(o, "tie"), players: players
+        remaining: int(o, "remaining", DICE), tie: bool(o, "tie"), players: players, hostVer: str("ver")
     )
 }
 
@@ -123,7 +128,7 @@ enum GameIntent {
     private static func j(_ d: [String: Any]) -> String {
         String(data: (try? JSONSerialization.data(withJSONObject: d)) ?? Data(), encoding: .utf8) ?? ""
     }
-    static func join(_ name: String) -> String { j(["t": "join", "name": name]) }
+    static func join(_ name: String) -> String { j(["t": "join", "name": name, "ver": GAME_VERSION]) }
     static func rounds(_ n: Int) -> String { j(["t": "rounds", "n": n]) }
     static func start() -> String { j(["t": "start"]) }
     static func next() -> String { j(["t": "next"]) }
