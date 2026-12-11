@@ -25,3 +25,7 @@ jobs:
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated|unused)|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
+      - name: Bot games in every mode (engine only)
+        run: |
+          swiftc -O iDiceGame/Game.swift iDiceGame/BigTwo.swift iDiceGame/Messages.swift Tests/sim/main.swift -o sim
+          ./sim
