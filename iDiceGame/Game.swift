@@ -524,7 +524,7 @@ final class Game {
 
     /// The drawer points at a card (not drawn yet) — everyone sees it live.
     func aimAt(_ id: String, _ idx: Int) {
-        guard phase == .PLAYING, mode == .oldmaid, id == turnId, let t = drawTarget.flatMap { player($0) } else { return }
+        guard phase == .PLAYING, mode == .oldmaid, id == turnId, let t = drawTarget.flatMap({ player($0) }) else { return }
         aim = t.hand.indices.contains(idx) ? idx : nil
     }
 
@@ -539,7 +539,7 @@ final class Game {
     @discardableResult
     func draw(_ id: String, _ idx: Int) -> Bool {
         guard phase == .PLAYING, mode == .oldmaid, id == turnId, let p = player(id),
-              let t = drawTarget.flatMap { player($0) }, t.hand.indices.contains(idx) else { return false }
+              let t = drawTarget.flatMap({ player($0) }), t.hand.indices.contains(idx) else { return false }
         let card = t.hand.remove(at: idx)
         p.hand.append(card)
         if card != Cards.JOKER, let mate = p.hand.first(where: { $0 != card && $0 != Cards.JOKER && Cards.rank($0) == Cards.rank(card) }) {
@@ -587,7 +587,7 @@ final class Game {
             discardPairs(heir); heir.hand.shuffle(); markOut(heir)
         }
         if checkOldMaidEnd() { return }
-        if turnId == id || (turnId.flatMap { player($0) }?.hand.isEmpty ?? true) {
+        if turnId == id || (turnId.flatMap({ player($0) })?.hand.isEmpty ?? true) {
             turnId = (heir.flatMap { $0.hand.isEmpty ? nil : $0 } ?? holders.first)?.id
         }
         aim = nil
