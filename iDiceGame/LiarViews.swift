@@ -319,7 +319,7 @@ struct DiceCupView: View {
                     if i == 0 && move { p.move(to: pt) } else { p.addLine(to: pt) }
                 }
             }
-            let oy = -0.13 * W
+            let oy = -0.09 * W
             let rt = 0.37 * W, rb = 0.47 * W, et = 0.115 * W, eb = 0.14 * W
             let cx = W / 2
             let yt = oy + et * 2.6 + W * 0.05
@@ -381,7 +381,7 @@ struct DiceCupView: View {
                                  .init(color: DiceCupView.c(0x734A0F), location: 1)]),
                 center: CGPoint(x: kx - kr * 0.4, y: ky - kr * 0.4), startRadius: 0, endRadius: kr * 1.1))
         }
-        .frame(width: width, height: width * 0.92)
+        .frame(width: width, height: width * 0.96)
     }
 }
 
@@ -433,7 +433,7 @@ struct MyCupView: View {
                         DieView(value: v, size: 38, selected: hit(v), animateOnAppear: false, delay: Double(i) * 0.05)
                     }
                 }
-                DiceCupView(width: 250)
+                DiceCupView(width: 230)
                     .scaleEffect(x: 2 - squash, y: squash, anchor: .bottom)
                     .modifier(Wobble(on: vm.cupShaking))
                     .offset(y: (lifted && !needsRoll ? -125 : 0) + drop)
