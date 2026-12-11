@@ -1,0 +1,27 @@
+name: Build (iOS Simulator)
+
+# Compiles the app for the iOS Simulator (no signing) so Swift errors show up before an Archive in Xcode.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # the Build Info phase stamps CFBundleVersion from the commit count
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project iDiceGame.xcodeproj -scheme iDiceGame \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated|unused)|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
